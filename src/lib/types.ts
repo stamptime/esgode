@@ -98,7 +98,7 @@ export interface EquipoContrato {
   capacidad: string;
   estado: "nuevo" | "seminuevo" | "usado";
   serial: string; // obligatorio en compraventa
-  imeis: string[]; // celulares y tablets, hasta 4; el primero es obligatorio en compraventa
+  imeis: string[]; // celulares y tablets, hasta 4; el primero es obligatorio en la compraventa de un celular
 }
 
 /** Lo que el asesor llena en el formulario. */

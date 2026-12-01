@@ -13,9 +13,11 @@ import {
   PASOS,
   PERIODOS,
   capitalDe,
+  categoriaEquipo,
   diaCorto,
   diaLocal,
   erroresContrato,
+  exigeImei,
   interesesCalculados,
   isoDia,
   letras,
@@ -690,7 +692,6 @@ function Formulario({
               <ul className="es-card m-0 list-none overflow-hidden p-0">
                 {productos.map((p) => {
                   const marca = nombreDe(datos.marcas, p.marcaId);
-                  const cat = sinTildes(nombreDe(datos.categorias, p.categoriaId));
                   return (
                     <li key={p.id} className="border-b border-hairline last:border-b-0">
                       <button
@@ -700,13 +701,7 @@ function Formulario({
                           equipo({
                             marca,
                             modelo: p.nombre,
-                            categoria: cat.startsWith("cel")
-                              ? "celular"
-                              : cat.startsWith("tab")
-                                ? "tablet"
-                                : cat.startsWith("port")
-                                  ? "portatil"
-                                  : d.equipo.categoria,
+                            categoria: categoriaEquipo(nombreDe(datos.categorias, p.categoriaId)),
                           });
                           if (acuerdo && !d.precio) cambiar({ precio: p.precio });
                           setBuscaEquipo("");
@@ -799,7 +794,7 @@ function Formulario({
                 <div key={i} className="flex items-end gap-2">
                   <TextField
                     className="max-w-none flex-1"
-                    label={`IMEI ${i + 1}${i === 0 && compra ? " (obligatorio)" : ""}`}
+                    label={`IMEI ${i + 1}${i === 0 && exigeImei(d) ? " (obligatorio)" : ""}`}
                     placeholder="Ej: 356938035643809"
                     inputMode="numeric"
                     value={v}

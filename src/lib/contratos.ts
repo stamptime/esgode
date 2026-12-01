@@ -358,6 +358,19 @@ export function capitalDe(d: Pick<ContratoNuevo, "tipo" | "precio" | "inicial" |
 export const llevaImei = (q: Pick<EquipoContrato, "categoria">) =>
   q.categoria === "celular" || q.categoria === "tablet";
 
+/** El IMEI 1 solo es obligatorio al comprar un celular; en las tablets es opcional y los demás equipos no lo llevan. */
+export const exigeImei = (d: { tipo: Contrato["tipo"]; equipo: Pick<EquipoContrato, "categoria"> }) =>
+  d.tipo === "compraventa" && d.equipo.categoria === "celular";
+
+/** Categoría del equipo según el nombre de la categoría del catálogo; lo que no se reconoce (consolas, relojes…) es «otro». */
+export function categoriaEquipo(nombre: string): EquipoContrato["categoria"] {
+  const n = nombre.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (/^(cel|telefono|smartphone|iphone)/.test(n)) return "celular";
+  if (/^(tab|ipad)/.test(n)) return "tablet";
+  if (/^port/.test(n)) return "portatil";
+  return "otro";
+}
+
 /** Errores por campo del paso (1 a 4); cada uno dice cómo corregirlo. Sin paso, todos. */
 export function erroresContrato(d: ContratoNuevo, paso?: number, usura?: number | null): Record<string, string> {
   const e: Record<string, string> = {};
@@ -383,7 +396,8 @@ export function erroresContrato(d: ContratoNuevo, paso?: number, usura?: number 
         const n = digitos(v).length;
         if (n && n !== 15) e[`imei${i}`] = "El IMEI tiene 15 dígitos.";
       });
-      if (compra && digitos(q.imeis?.[0] ?? "").length === 0) e.imei0 = "En la compraventa el IMEI 1 es obligatorio.";
+      if (exigeImei(d) && digitos(q.imeis?.[0] ?? "").length === 0)
+        e.imei0 = "En la compraventa de un celular el IMEI 1 es obligatorio.";
     }
   }
   if (en(4)) {

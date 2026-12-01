@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   COPIAS,
   capitalDe,
+  categoriaEquipo,
   codigoContrato,
   copiaInfo,
   erroresContrato,
@@ -110,13 +111,23 @@ describe("validación", () => {
     d.cliente.dir = " ";
     expect(erroresContrato(d, 2).dir).toMatch(/dirección/);
   });
-  it("el IMEI tiene 15 dígitos y el primero es obligatorio en compraventa", () => {
+  it("el IMEI tiene 15 dígitos y el primero solo es obligatorio en la compraventa de un celular", () => {
     const corto = nuevo({ equipo: { ...nuevo().equipo, imeis: ["12345"] } });
     expect(erroresContrato(corto, 3).imei0).toMatch(/15 dígitos/);
     const sinImei = nuevo({ tipo: "compraventa", equipo: { ...nuevo().equipo, imeis: [""] } });
     expect(erroresContrato(sinImei, 3).imei0).toMatch(/obligatorio/);
-    const portatil = nuevo({ tipo: "compraventa", equipo: { ...nuevo().equipo, categoria: "portatil", imeis: [] } });
-    expect(erroresContrato(portatil, 3).imei0).toBeUndefined();
+    for (const categoria of ["tablet", "portatil", "otro"] as const) {
+      const d = nuevo({ tipo: "compraventa", equipo: { ...nuevo().equipo, categoria, imeis: [""] } });
+      expect(erroresContrato(d, 3).imei0).toBeUndefined();
+    }
+  });
+  it("una consola del catálogo no queda como celular", () => {
+    expect(categoriaEquipo("Celulares")).toBe("celular");
+    expect(categoriaEquipo("Teléfonos")).toBe("celular");
+    expect(categoriaEquipo("Tablets")).toBe("tablet");
+    expect(categoriaEquipo("Portátiles")).toBe("portatil");
+    expect(categoriaEquipo("Consolas")).toBe("otro");
+    expect(categoriaEquipo("PlayStation")).toBe("otro");
   });
   it("la cuota inicial debe ser menor que el valor del producto", () => {
     expect(erroresContrato(conCapital(nuevo({ inicial: 4_200_000 })), 4).inicial).toMatch(/menor/);
