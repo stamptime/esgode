@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Quicksand } from "next/font/google";
+import { AvisoConexion } from "@/components/AvisoConexion";
 import "./globals.css";
 
 // Fuente de marca: solo para el wordmark y el tagline. La UI usa la del sistema.
@@ -32,7 +33,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: TEMA }} />
       </head>
-      <body className="es-root min-h-dvh">{children}</body>
+      <body className="es-root min-h-dvh">
+        {children}
+        <AvisoConexion />
+      </body>
     </html>
   );
 }

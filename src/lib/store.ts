@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_isUnrecognizedActionError, useRouter } from "next/navigation";
 import * as servidor from "@/server/acciones";
 import { borrarBorrador } from "./borrador";
 import type { Resultado } from "@/server/acciones";
@@ -15,6 +15,7 @@ import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuari
 interface Estado extends Datos {
   listo: boolean; // false en el servidor y hasta la primera carga
   usuario: Usuario | null;
+  sinConexion: boolean; // la última lectura no llegó
 }
 
 const VACIO: Datos = {
@@ -26,32 +27,52 @@ const VACIO: Datos = {
   usuarios: [],
   ajustes: { tasa: 1.9, usura: null },
 };
-const INICIAL: Estado = { listo: false, usuario: null, ...VACIO };
+const INICIAL: Estado = { listo: false, usuario: null, sinConexion: false, ...VACIO };
 const REFRESCO_MS = 60_000;
+const ESPERA_MS = 8_000; // más que esto es una conexión trabada
+const REINTENTO_MS = 3_000;
 
 let estado = INICIAL;
 let cargando: Promise<void> | null = null;
+/** Sube con cada escritura: una lectura que empezó antes ya no sirve. */
+let cambios = 0;
 const oyentes = new Set<() => void>();
 
-function publicar(cambios: Partial<Estado>) {
-  estado = { ...estado, ...cambios };
+function publicar(nuevo: Partial<Estado>) {
+  estado = { ...estado, ...nuevo };
   oyentes.forEach((avisar) => avisar());
 }
 
 /** Vuelve a leer los datos del servidor, p. ej. si una venta agregó productos al catálogo. */
 export function refrescar(): Promise<void> {
-  cargando ??= servidor
-    .obtenerEstado()
-    .then((r) =>
-      publicar(r ? { listo: true, usuario: r.usuario, ...r.datos } : { listo: true, usuario: null, ...VACIO }),
-    )
-    // Sin conexión: se conserva lo que haya y se reintenta en el próximo refresco.
-    .catch(() => publicar({ listo: true }))
-    .finally(() => {
-      cargando = null;
-    });
+  cargando ??= leer().finally(() => {
+    cargando = null;
+  });
   return cargando;
 }
+
+async function leer() {
+  const antes = cambios;
+  try {
+    const res = await fetch("/api/estado", { cache: "no-store", signal: AbortSignal.timeout(ESPERA_MS) });
+    if (!res.ok) throw new Error(`Estado ${res.status}`);
+    const r: Awaited<ReturnType<typeof servidor.obtenerEstado>> = await res.json();
+    if (antes !== cambios) return publicar({ sinConexion: false });
+    publicar({ listo: true, sinConexion: false, usuario: r?.usuario ?? null, ...(r?.datos ?? VACIO) });
+  } catch {
+    // Se conserva lo que haya. No saber quién es no es lo mismo que no tener sesión: nadie va al login por esto.
+    publicar({ sinConexion: true });
+    setTimeout(() => {
+      if (estado.sinConexion && oyentes.size) refrescar();
+    }, REINTENTO_MS);
+  }
+}
+
+/** Para mostrar cuando una acción no llegó al servidor. */
+export const mensajeDeFallo = (e: unknown, accion: "guardar" | "conectar") =>
+  unstable_isUnrecognizedActionError(e)
+    ? "Hay una versión nueva de la app. Recarga la página y vuelve a intentar."
+    : `No se pudo ${accion}. Revisa tu conexión y vuelve a intentar.`;
 
 function alVolver() {
   if (document.visibilityState === "visible" && estado.usuario) refrescar();
@@ -89,12 +110,14 @@ export { inicioDe };
 export async function iniciarSesion(usuario: string, clave: string, recordar: boolean): Promise<Usuario | null> {
   const r = await servidor.entrar(usuario, clave, recordar);
   if (!r) return null;
+  cambios++;
   publicar({ listo: true, usuario: r.usuario, ...r.datos });
   return r.usuario;
 }
 
 export async function cerrarSesion() {
   borrarBorrador(); // datos de clientes a medio llenar no quedan en el equipo
+  cambios++;
   publicar({ usuario: null, ...VACIO });
   await servidor.salir();
   // Next conserva ocultas las páginas visitadas: al recargar, la siguiente persona no ve datos de esta cuenta.
@@ -126,9 +149,10 @@ async function escribir(pedido: Promise<Resultado>): Promise<string | undefined>
   let r: Resultado;
   try {
     r = await pedido;
-  } catch {
-    throw new Error("No se pudo guardar. Revisa tu conexión y vuelve a intentar.");
+  } catch (e) {
+    throw new Error(mensajeDeFallo(e, "guardar"));
   }
+  cambios++;
   if (!r.ok) {
     if (r.sinSesion) publicar({ usuario: null, ...VACIO });
     throw new Error(r.error);

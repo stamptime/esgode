@@ -2,17 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { obtenerContrato, type RespuestaContrato } from "@/server/contratos";
+import { mensajeDeFallo } from "./store";
 import type { Contrato } from "./types";
-
-const SIN_CONEXION = "No se pudo conectar. Revisa tu conexión y vuelve a intentar.";
 
 /** Corre una acción de contratos; rechaza con un Error cuyo mensaje ya está escrito para mostrarse. */
 export async function pedir<T>(accion: Promise<({ ok: true } & T) | { ok: false; error: string }>): Promise<T> {
   let r: ({ ok: true } & T) | { ok: false; error: string };
   try {
     r = await accion;
-  } catch {
-    throw new Error(SIN_CONEXION);
+  } catch (e) {
+    throw new Error(mensajeDeFallo(e, "conectar"));
   }
   if (!r.ok) throw new Error(r.error);
   return r;
