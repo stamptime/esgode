@@ -1,0 +1,448 @@
+"use server";
+
+import { randomUUID } from "node:crypto";
+import {
+  MAX_CANTIDAD,
+  diferenciaConteo,
+  errorSeriales,
+  erroresProducto,
+  limpiarCodigo,
+  limpiarCosto,
+  limpiarProducto,
+  limpiarSeriales,
+  limpiarVariante,
+  nombreVariante,
+} from "@/lib/inventario";
+import { ADMIN, INVENTARIO, VENTAS } from "@/lib/roles";
+import type {
+  Conteo,
+  LineaConteo,
+  LineaEntrada,
+  Movimiento,
+  ProductoNuevo,
+  Usuario,
+  Variante,
+  VarianteNueva,
+} from "@/lib/types";
+import { resolverCatalogo, type Catalogo } from "@/lib/ventas";
+import { Invalido, conSesion } from "./conSesion";
+import { sql } from "./db";
+import { entradaSql, leerVariantes } from "./existencias";
+
+// Acciones del inventario. Las existencias solo cambian con un movimiento, en la
+// misma transacción. Los costos se pueden registrar, pero solo los lee administración.
+
+type Hecho = Promise<{ ok: true; id: string } | { ok: false; error: string; sinSesion?: boolean }>;
+
+const esId = (v: unknown) => /^[0-9a-f-]{36}$/.test(String(v));
+
+/** Traduce los choques de la base a algo que se pueda corregir. */
+async function guardando<T>(tarea: () => Promise<T>): Promise<T> {
+  try {
+    return await tarea();
+  } catch (e) {
+    const { code, constraint } = e as { code?: string; constraint?: string };
+    if (code === "23505") {
+      if (constraint === "unidades_serial") throw new Invalido("Uno de esos IMEI o seriales ya está en el inventario.");
+      if (constraint === "variantes_codigo") throw new Invalido("Ese código de barras ya es de otro producto.");
+      if (constraint === "movimientos_operacion") throw new Invalido("Esto ya se había guardado. Recarga la página.");
+      if (constraint === "conteos_abierto") throw new Invalido("Ya hay un conteo abierto. Recarga la página.");
+      throw new Invalido("Ya existe uno igual. Recarga la página y revisa.");
+    }
+    throw e;
+  }
+}
+
+/** Los seriales que ya están disponibles en el inventario no pueden volver a entrar. */
+async function exigirNuevos(seriales: string[]) {
+  if (!seriales.length) return;
+  const filas =
+    await sql`select serial from unidades where estado = 'disponible' and serial = any(${seriales}::text[]) limit 1`;
+  if (filas[0]) throw new Invalido(`${filas[0].serial} ya está en el inventario.`);
+}
+
+/* ---------- Consulta ---------- */
+
+/** Lo que se puede vender, con existencias y seriales disponibles. */
+export async function catalogoVenta(): Promise<
+  { ok: true; variantes: Variante[] } | { ok: false; error: string; sinSesion?: boolean }
+> {
+  return conSesion(VENTAS, async () => ({ variantes: (await leerVariantes(false)).filter((v) => v.activa) }));
+}
+
+export async function listarInventario(): Promise<
+  { ok: true; variantes: Variante[] } | { ok: false; error: string; sinSesion?: boolean }
+> {
+  return conSesion(INVENTARIO, async (u) => ({ variantes: await leerVariantes(u.rol === "admin") }));
+}
+
+export async function movimientosDe(
+  productoId: string,
+): Promise<{ ok: true; movimientos: Movimiento[] } | { ok: false; error: string; sinSesion?: boolean }> {
+  return conSesion(INVENTARIO, async (u) => {
+    const filas = await sql`
+      select m.id, m.variante_id as "varianteId", m.tipo, m.cantidad, m.motivo, m.venta_id as "ventaId",
+        m.creado_por as "creadoPor", m.creado_en as "creadoEn", m.costo::float8 as costo,
+        sum(m.cantidad) over (partition by m.variante_id order by m.orden)::int as saldo
+      from movimientos m join variantes v on v.id = m.variante_id
+      where v.producto_id = ${String(productoId)} order by m.orden desc limit 100`;
+    return {
+      movimientos: filas.map(({ costo, ...f }) => ({
+        ...f,
+        creadoEn: new Date(f.creadoEn).toISOString(),
+        ...(u.rol === "admin" ? { costo } : {}),
+      })) as Movimiento[],
+    };
+  });
+}
+
+export interface ResumenCostos {
+  valor: number; // lo que costó lo que hay
+  sinCosto: number; // unidades sin costo registrado
+  ganancia: number; // del mes, sin IVA
+  ventasSinCosto: number; // ventas del mes que no se pudieron calcular
+}
+/** Valor del inventario y ganancia del mes. Precios y costos incluyen IVA; la ganancia lo descuenta de ambos. */
+export async function resumenCostos(): Promise<
+  { ok: true; resumen: ResumenCostos } | { ok: false; error: string; sinSesion?: boolean }
+> {
+  return conSesion(ADMIN, async () => {
+    const [inventario, mes] = await sql.transaction(
+      [
+        sql`select coalesce(sum(case when v.existencias > 0 then
+              case when p.serializado then coalesce((select sum(coalesce(u.costo, v.costo, 0)) from unidades u
+                where u.variante_id = v.id and u.estado = 'disponible'), 0)
+              else v.existencias * coalesce(v.costo, 0) end end), 0)::float8 as valor,
+            coalesce(sum(case when v.existencias > 0 and v.costo is null then v.existencias end), 0)::int as "sinCosto"
+          from variantes v join productos p on p.id = v.producto_id where p.tipo = 'producto'`,
+        sql`with s as (
+            select v.total, v.iva, coalesce(sum(-m.cantidad * m.costo), 0) as costo,
+              coalesce(bool_or(m.id is not null and m.costo is null), false) as falta
+            from ventas v left join movimientos m on m.venta_id = v.id and m.tipo = 'venta'
+            where not v.anulada and date_trunc('month', v.creado_en at time zone 'America/Bogota')
+              = date_trunc('month', now() at time zone 'America/Bogota')
+            group by v.id)
+          select coalesce(sum((total - costo) / (1 + iva / 100)) filter (where not falta), 0)::float8 as ganancia,
+            (count(*) filter (where falta))::int as "ventasSinCosto" from s`,
+      ],
+      { readOnly: true },
+    );
+    return { resumen: { ...inventario[0], ...mes[0] } as ResumenCostos };
+  });
+}
+
+/* ---------- Productos ---------- */
+
+function varianteSql(productoId: string, v: VarianteNueva, operacion: string, u: Usuario) {
+  const id = randomUUID();
+  return [
+    sql`insert into variantes (id, producto_id, nombre, atributos, codigo, precio, minimo, costo)
+      values (${id}, ${productoId}, ${nombreVariante(v.atributos)}, ${JSON.stringify(v.atributos)}::jsonb, ${v.codigo},
+        ${v.precio || null}, ${v.minimo}, ${v.costo})`,
+    ...(v.cantidad
+      ? entradaSql(
+          { varianteId: id, cantidad: v.cantidad, seriales: v.seriales, costo: v.costo },
+          "Inventario inicial",
+          operacion,
+          u,
+        )
+      : []),
+  ];
+}
+
+/** Crea el producto con sus variantes y existencias iniciales; la categoría y la marca se crean si no están. */
+export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      const p = limpiarProducto(datos);
+      const [error] = Object.values(erroresProducto(p));
+      if (error) throw new Invalido(error);
+      await exigirNuevos(p.variantes.flatMap((v) => v.seriales));
+      const [categorias, marcas, productos] = await sql.transaction(
+        [
+          sql`select id, nombre from categorias order by orden`,
+          sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
+          sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre from productos order by orden`,
+        ],
+        { readOnly: true },
+      );
+      const { nuevos } = resolverCatalogo(
+        [
+          {
+            productoId: null,
+            descripcion: p.nombre,
+            detalle: "",
+            imeis: [],
+            cantidad: 1,
+            precio: p.precio,
+            garantia: p.garantia,
+            categoria: p.categoria,
+            marca: p.marca,
+          },
+        ],
+        { categorias, marcas, productos } as Catalogo,
+        randomUUID,
+      );
+      const [nuevo] = nuevos.productos;
+      if (!nuevo)
+        throw new Invalido("Ese producto ya existe. Búscalo en el inventario para agregarle variantes o existencias.");
+      if (p.componentes.length) {
+        const ids = p.componentes.map((c) => c.varianteId);
+        const filas = await sql`select v.id from variantes v join productos x on x.id = v.producto_id
+          where x.tipo = 'producto' and v.id = any(${ids}::text[])`;
+        if (filas.length < ids.length) throw new Invalido("Un combo solo puede llevar productos del inventario.");
+      }
+      const operacion = `producto:${nuevo.id}`;
+      await sql.transaction([
+        ...nuevos.categorias.map((c) => sql`insert into categorias (id, nombre) values (${c.id}, ${c.nombre})`),
+        ...nuevos.marcas.map(
+          (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
+        ),
+        sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, tipo, serializado)
+          values (${nuevo.id}, ${nuevo.categoriaId}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.serializado})`,
+        ...p.variantes.flatMap((v) => varianteSql(nuevo.id, v, operacion, u)),
+        ...p.componentes.map(
+          (c) =>
+            sql`insert into combo_items (producto_id, variante_id, cantidad) values (${nuevo.id}, ${c.varianteId}, ${c.cantidad})`,
+        ),
+      ]);
+      return { id: nuevo.id };
+    }),
+  );
+}
+
+export async function agregarVariante(productoId: string, datos: VarianteNueva): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      const [p] =
+        await sql`select id, serializado from productos where id = ${String(productoId)} and tipo = 'producto'`;
+      if (!p) throw new Invalido("Ese producto ya no existe. Recarga la página.");
+      const v = limpiarVariante(datos, p.serializado);
+      if (!nombreVariante(v.atributos))
+        throw new Invalido("Escribe qué cambia en esta variante, por ejemplo el color.");
+      const malo = errorSeriales(v.seriales);
+      if (malo) throw new Invalido(malo);
+      const repetida =
+        await sql`select 1 from variantes where producto_id = ${p.id} and nombre = ${nombreVariante(v.atributos)}`;
+      if (repetida.length) throw new Invalido("Esa variante ya existe en este producto.");
+      await exigirNuevos(v.seriales);
+      await sql.transaction(varianteSql(p.id, v, `variante:${randomUUID()}`, u));
+      return { id: String(p.id) };
+    }),
+  );
+}
+
+/** El precio de un producto que ya existe solo lo cambia administración. */
+export async function editarVariante(
+  id: string,
+  datos: { codigo: string; minimo: number; precio: number; activa: boolean },
+): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      const precio = Math.round(Number(datos?.precio)) || 0;
+      if (!(precio > 0 && precio <= 999_999_999)) throw new Invalido("Escribe el precio de venta en pesos.");
+      const minimo = Math.min(Math.max(Math.round(Number(datos?.minimo)) || 0, 0), MAX_CANTIDAD);
+      const filas = await sql`
+        update variantes v set codigo = ${limpiarCodigo(datos?.codigo)}, minimo = ${minimo}, activa = ${datos?.activa === true},
+          precio = case when ${u.rol === "admin"}::boolean then nullif(${precio}::bigint, p.precio) else v.precio end
+        from productos p where p.id = v.producto_id and v.id = ${String(id)} returning v.id`;
+      if (!filas.length) throw new Invalido("Esa variante ya no existe. Recarga la página.");
+      return { id: String(id) };
+    }),
+  );
+}
+
+/** Pasar a llevar IMEI, o dejar de llevarlo, solo sin existencias: así la cantidad y los IMEI siempre cuadran. */
+export async function cambiarSerializado(productoId: string, serializado: boolean): Hecho {
+  return conSesion(INVENTARIO, async () => {
+    const filas = await sql`update productos p set serializado = ${serializado === true}
+      where id = ${String(productoId)} and tipo = 'producto'
+        and not exists (select 1 from variantes v where v.producto_id = p.id and v.existencias <> 0)
+        and not exists (select 1 from unidades u join variantes v on v.id = u.variante_id
+          where v.producto_id = p.id and u.estado = 'disponible')
+      returning id`;
+    if (!filas.length)
+      throw new Invalido(
+        "Primero deja el producto en cero existencias: da de baja lo que hay con el motivo «Corrección».",
+      );
+    return { id: String(productoId) };
+  });
+}
+
+/* ---------- Entradas y bajas ---------- */
+
+/** Mercancía que llega. `operacion` la genera la pantalla: un reintento no la suma dos veces. */
+export async function registrarEntrada(operacion: string, datos: LineaEntrada[], nota: string): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      if (!esId(operacion)) throw new Invalido("Recarga la página y vuelve a intentar.");
+      const clave = `entrada:${operacion}`;
+      if ((await sql`select 1 from movimientos where operacion = ${clave} limit 1`).length) return { id: operacion };
+      const ids = (Array.isArray(datos) ? datos : []).map((l) => String(l?.varianteId));
+      if (!ids.length) throw new Invalido("Agrega al menos un producto.");
+      if (new Set(ids).size < ids.length) throw new Invalido("Hay un producto repetido en la entrada.");
+      const filas =
+        await sql`select v.id, p.serializado, p.nombre from variantes v join productos p on p.id = v.producto_id
+        where p.tipo = 'producto' and v.id = any(${ids}::text[])`;
+      const vistos = new Set<string>();
+      const lineas = datos.slice(0, 100).map((l) => {
+        const v = filas.find((f) => f.id === l.varianteId);
+        if (!v) throw new Invalido("Uno de los productos ya no existe. Recarga la página.");
+        const seriales = v.serializado ? limpiarSeriales(l.seriales) : [];
+        const malo = errorSeriales(seriales, vistos);
+        if (malo) throw new Invalido(malo);
+        const cantidad = v.serializado ? seriales.length : Math.min(Math.round(Number(l.cantidad)) || 0, MAX_CANTIDAD);
+        if (cantidad < 1)
+          throw new Invalido(
+            v.serializado ? `Agrega los IMEI o seriales de ${v.nombre}.` : `Escribe cuántos llegaron de ${v.nombre}.`,
+          );
+        return { varianteId: String(v.id), cantidad, seriales, costo: limpiarCosto(l.costo) };
+      });
+      await exigirNuevos([...vistos]);
+      const motivo = String(nota ?? "")
+        .trim()
+        .slice(0, 200);
+      lineas.sort((a, b) => (a.varianteId < b.varianteId ? -1 : 1));
+      await sql.transaction(lineas.flatMap((l) => entradaSql(l, motivo, clave, u)));
+      return { id: operacion };
+    }),
+  );
+}
+
+/** Saca unidades que no se vendieron: dañadas, perdidas, de uso de la tienda… Siempre con motivo. */
+export async function darDeBaja(
+  operacion: string,
+  varianteId: string,
+  datos: { cantidad: number; seriales: string[]; motivo: string },
+): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      if (!esId(operacion)) throw new Invalido("Recarga la página y vuelve a intentar.");
+      const clave = `baja:${operacion}`;
+      if ((await sql`select 1 from movimientos where operacion = ${clave} limit 1`).length) return { id: operacion };
+      const motivo = String(datos?.motivo ?? "")
+        .trim()
+        .slice(0, 200);
+      if (motivo.length < 4) throw new Invalido("Elige o escribe el motivo.");
+      const v = (await leerVariantes(false)).find((x) => x.id === varianteId && x.tipo === "producto");
+      if (!v) throw new Invalido("Ese producto ya no existe. Recarga la página.");
+      const seriales = v.serializado ? limpiarSeriales(datos?.seriales) : [];
+      if (seriales.some((s) => !v.seriales.includes(s)))
+        throw new Invalido("Uno de esos IMEI ya no está disponible. Recarga la página.");
+      const cantidad = seriales.length || Math.round(Number(datos?.cantidad)) || 0;
+      if (cantidad < 1) throw new Invalido("Escribe cuántas unidades salen.");
+      if (cantidad > Math.max(v.existencias, seriales.length))
+        throw new Invalido(`Solo hay ${Math.max(v.existencias, 0)} en el inventario.`);
+      await sql.transaction([
+        sql`with v as (update variantes set existencias = existencias - ${cantidad}::int where id = ${v.id} returning id, costo)
+          insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+          select ${randomUUID()}, id, 'baja', -${cantidad}::int, costo, ${motivo}, ${clave}, ${u.nombre}, ${u.id} from v`,
+        sql`update unidades set estado = 'baja' where variante_id = ${v.id} and estado = 'disponible' and serial = any(${seriales}::text[])`,
+      ]);
+      return { id: operacion };
+    }),
+  );
+}
+
+/* ---------- Conteo físico ---------- */
+
+async function conteoAbierto(): Promise<Conteo | null> {
+  const [c] = await sql`select id, categoria_id as "categoriaId", creado_por as "creadoPor", creado_en as "creadoEn"
+    from conteos where estado = 'abierto'`;
+  if (!c) return null;
+  const lineas =
+    await sql`select variante_id as "varianteId", contado, seriales, esperado, esperados, contado_por as "contadoPor"
+    from conteo_lineas where conteo_id = ${c.id}`;
+  return {
+    ...(c as Omit<Conteo, "lineas">),
+    creadoEn: new Date(c.creadoEn).toISOString(),
+    lineas: lineas as LineaConteo[],
+  };
+}
+
+/** El conteo en curso, si hay: lo pueden seguir varias personas a la vez. */
+export async function verConteo(): Promise<
+  { ok: true; conteo: Conteo | null } | { ok: false; error: string; sinSesion?: boolean }
+> {
+  return conSesion(INVENTARIO, async () => ({ conteo: await conteoAbierto() }));
+}
+
+export async function iniciarConteo(categoriaId: string | null): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      const id = randomUUID();
+      await sql`insert into conteos (id, categoria_id, creado_por) values (${id}, ${categoriaId || null}, ${u.nombre})`;
+      return { id };
+    }),
+  );
+}
+
+/** Guarda lo contado de una variante junto con lo que decía el sistema en ese momento. */
+export async function contar(conteoId: string, varianteId: string, contado: number, seriales: string[]): Hecho {
+  return conSesion(INVENTARIO, async (u) => {
+    const lista = [...new Set(limpiarSeriales(seriales))];
+    const malo = errorSeriales(lista);
+    if (malo) throw new Invalido(malo);
+    const n = Math.round(Number(contado));
+    if (!(n >= 0 && n <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántos hay; si no hay, escribe 0.");
+    const filas = await sql`
+      insert into conteo_lineas (conteo_id, variante_id, contado, seriales, esperado, esperados, contado_por)
+      select c.id, v.id, case when p.serializado then ${lista.length}::int else ${n}::int end,
+        case when p.serializado then ${JSON.stringify(lista)}::jsonb else '[]'::jsonb end, v.existencias,
+        coalesce((select jsonb_agg(x.serial) from unidades x where x.variante_id = v.id and x.estado = 'disponible'), '[]'::jsonb), ${u.nombre}
+      from conteos c, variantes v join productos p on p.id = v.producto_id
+      where c.id = ${String(conteoId)} and c.estado = 'abierto' and v.id = ${String(varianteId)} and p.tipo = 'producto'
+      on conflict (conteo_id, variante_id) do update set contado = excluded.contado, seriales = excluded.seriales,
+        esperado = excluded.esperado, esperados = excluded.esperados, contado_por = excluded.contado_por, contado_en = now()
+      returning variante_id`;
+    if (!filas.length) throw new Invalido("Este conteo ya se cerró. Recarga la página.");
+    return { id: String(varianteId) };
+  });
+}
+
+/** Aplica las diferencias de lo que se contó; lo que no se contó queda igual. */
+export async function aplicarConteo(conteoId: string): Hecho {
+  return conSesion(INVENTARIO, (u) =>
+    guardando(async () => {
+      const c = await conteoAbierto();
+      if (!c || c.id !== conteoId) throw new Invalido("Este conteo ya se cerró. Recarga la página.");
+      if (!c.lineas.length) throw new Invalido("Aún no has contado nada.");
+      const difs = c.lineas
+        .map((l) => ({ l, ...diferenciaConteo(l) }))
+        .sort((a, b) => (a.l.varianteId < b.l.varianteId ? -1 : 1));
+      await sql.transaction([
+        // Primero el cierre: si dos personas lo aplican a la vez, la segunda choca con los movimientos de la primera.
+        sql`update conteos set estado = 'aplicado', cerrado_por = ${u.nombre}, cerrado_en = now() where id = ${c.id}`,
+        ...difs.flatMap(({ l, cantidad, faltan, sobran }) => [
+          ...(cantidad
+            ? [
+                sql`with v as (update variantes set existencias = existencias + ${cantidad}::int where id = ${l.varianteId} returning id, costo)
+                  insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+                  select ${randomUUID()}, id, 'conteo', ${cantidad}::int, costo,
+                    ${`Contados ${l.contado}, el sistema decía ${l.esperado}`}, ${`conteo:${c.id}`}, ${u.nombre}, ${u.id} from v`,
+              ]
+            : []),
+          ...(faltan.length
+            ? [
+                sql`update unidades set estado = 'baja' where variante_id = ${l.varianteId} and estado = 'disponible' and serial = any(${faltan}::text[])`,
+              ]
+            : []),
+          ...sobran.map(
+            (s) =>
+              sql`insert into unidades (id, variante_id, serial) values (${randomUUID()}, ${l.varianteId}, ${s}) on conflict do nothing`,
+          ),
+        ]),
+      ]);
+      return { id: c.id };
+    }),
+  );
+}
+
+/** Descarta el conteo sin tocar las existencias. */
+export async function cancelarConteo(conteoId: string): Hecho {
+  return conSesion(INVENTARIO, async (u) => {
+    await sql`update conteos set estado = 'cancelado', cerrado_por = ${u.nombre}, cerrado_en = now()
+      where id = ${String(conteoId)} and estado = 'abierto'`;
+    return { id: String(conteoId) };
+  });
+}

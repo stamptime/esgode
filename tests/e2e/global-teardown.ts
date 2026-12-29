@@ -15,6 +15,12 @@ export default async function globalTeardown() {
   }
   await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"}`;
   await sql`delete from clientes where nombre like ${"%" + MARCA + "%"}`;
+  // Los movimientos y combos protegen sus variantes: se quitan antes que la categoría.
+  const prueba = "%" + MARCA + "%";
+  await sql`delete from combo_items where producto_id in (select p.id from productos p join categorias c on c.id = p.categoria_id where c.nombre like ${prueba})`;
+  await sql`delete from movimientos where variante_id in (select v.id from variantes v join productos p on p.id = v.producto_id
+    join categorias c on c.id = p.categoria_id where c.nombre like ${prueba})`;
+  await sql`delete from conteos where categoria_id in (select id from categorias where nombre like ${prueba})`;
   // La categoría de prueba se lleva su marca y sus productos.
   await sql`delete from categorias where nombre like ${"%" + MARCA + "%"}`;
   await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.coordina', 'prueba.ejecutivo')

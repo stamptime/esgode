@@ -50,8 +50,8 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await expect(staff.getByLabel("Nombre o razón social")).toHaveValue("");
   await expect(registrar).toBeEnabled();
   await staff.getByLabel("Agregar producto").fill(producto);
-  await expect(staff.getByRole("button", { name: /Genérica Cargador/ })).toContainText("$ 59.500");
-  await staff.getByRole("button", { name: /Genérica Cargador/ }).click();
+  await expect(staff.getByRole("button", { name: /^Cargador/ })).toContainText("$ 59.500");
+  await staff.getByRole("button", { name: /^Cargador/ }).click();
   await expect(staff.getByLabel("Garantía en meses")).toHaveValue("6");
   await staff.context().close();
 

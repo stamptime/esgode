@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-img-element */
 import { cop, fecha, hora } from "@/lib/formato";
+import { textoSeriales } from "@/lib/inventario";
 import {
   DIRECCION,
   EMISORES,
@@ -69,7 +70,7 @@ export function Comprobante({ venta: v }: { venta: Venta }) {
               <td>
                 {l.descripcion}
                 {l.detalle ? <small>{l.detalle}</small> : null}
-                {l.imeis?.length ? <small>IMEI: {l.imeis.join(", ")}</small> : null}
+                {l.imeis?.length ? <small>{textoSeriales(l.imeis)}</small> : null}
                 {l.garantia ? <small>{textoGarantia(l, v.creadoEn)}</small> : null}
               </td>
               <td className="num">{l.cantidad}</td>

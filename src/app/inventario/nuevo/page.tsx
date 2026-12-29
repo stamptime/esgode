@@ -1,0 +1,372 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Marco, Opcion } from "@/components/contratos/Marco";
+import { BuscarVariante, Cantidad, Chips, Fallo, Seriales, soloNumero } from "@/components/inventario/piezas";
+import { Button, TextField, Toggle } from "@/components/ui";
+import { cop } from "@/lib/formato";
+import {
+  ATRIBUTOS,
+  MAX_VARIANTES,
+  TIPOS,
+  combinaciones,
+  erroresProducto,
+  limpiarProducto,
+  nombreCompleto,
+  nombreVariante,
+} from "@/lib/inventario";
+import { INVENTARIO } from "@/lib/roles";
+import { refrescar, useRequerirRol, useStore } from "@/lib/store";
+import { pedir } from "@/lib/useContrato";
+import { useVariantes, useVuelta } from "@/lib/useInventario";
+import { crearProductoInventario } from "@/server/inventario";
+import type { ProductoNuevo, TipoProducto, VarianteNueva } from "@/lib/types";
+
+// Producto nuevo: qué es, en qué versiones viene y cuántos hay de cada una.
+
+type Fila = Pick<VarianteNueva, "cantidad" | "seriales" | "precio" | "costo" | "codigo">;
+const FILA: Fila = { cantidad: 0, seriales: [], precio: 0, costo: null, codigo: "" };
+const OTRA = "__otra__";
+
+export default function NuevoProductoPage() {
+  const usuario = useRequerirRol(INVENTARIO);
+  const { vuelta, terminar } = useVuelta();
+  return usuario ? <Formulario key={vuelta} onCreado={terminar} /> : null;
+}
+
+function Formulario({ onCreado }: { onCreado: () => void }) {
+  const router = useRouter();
+  const { categorias, marcas } = useStore();
+  const { variantes, mapa } = useVariantes("inventario");
+  const [tipo, setTipo] = useState<TipoProducto>("producto");
+  const [nombre, setNombre] = useState("");
+  const [categoria, setCategoria] = useState("");
+  const [otra, setOtra] = useState("");
+  const [marca, setMarca] = useState("");
+  const [precio, setPrecio] = useState(0);
+  const [costo, setCosto] = useState(0);
+  const [garantia, setGarantia] = useState(0);
+  const [minimo, setMinimo] = useState(1);
+  const [serializado, setSerializado] = useState(false);
+  const [elegidos, setElegidos] = useState<Record<string, string[]>>({});
+  const [filas, setFilas] = useState<Record<string, Fila>>({});
+  const [componentes, setComponentes] = useState<{ varianteId: string; cantidad: number }[]>([]);
+  const [intentado, setIntentado] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [fallo, setFallo] = useState("");
+
+  const lista = combinaciones(Object.entries(elegidos).map(([n, valores]) => ({ nombre: n, valores })));
+  const fila = (n: string) => filas[n] ?? FILA;
+  const cambiar = (n: string, parche: Partial<Fila>) =>
+    setFilas((p) => ({ ...p, [n]: { ...(p[n] ?? FILA), ...parche } }));
+  const datos: ProductoNuevo = {
+    tipo,
+    nombre,
+    categoria: categoria === OTRA ? otra : categoria,
+    marca,
+    precio,
+    garantia,
+    serializado,
+    variantes: lista.map((atributos) => {
+      const f = fila(nombreVariante(atributos));
+      return { ...f, atributos, minimo, costo: f.costo ?? (costo || null) };
+    }),
+    componentes,
+  };
+  const errores = erroresProducto(limpiarProducto(datos));
+  const error = (k: string) => (intentado ? errores[k] : undefined);
+
+  async function crear() {
+    setIntentado(true);
+    if (lista.length > MAX_VARIANTES) return setFallo(`Son demasiadas combinaciones; el máximo es ${MAX_VARIANTES}.`);
+    if (Object.keys(errores).length) return setFallo("Revisa los campos marcados.");
+    setOcupado(true);
+    setFallo("");
+    try {
+      const { id } = await pedir(crearProductoInventario(datos));
+      refrescar();
+      onCreado();
+      router.replace(`/inventario/${id}`);
+    } catch (e) {
+      setFallo((e as Error).message);
+      setOcupado(false);
+    }
+  }
+
+  return (
+    <Marco
+      volver="/inventario"
+      titulo="Producto nuevo"
+      pie={
+        <>
+          <Fallo texto={fallo} />
+          <Button size="lg" pill disabled={ocupado} onClick={crear}>
+            {ocupado ? "Guardando…" : "Guardar producto"}
+          </Button>
+        </>
+      }
+    >
+      <section className="flex flex-col gap-2" role="radiogroup" aria-label="Tipo">
+        {TIPOS.map((t) => (
+          <Opcion
+            key={t.value}
+            on={tipo === t.value}
+            titulo={t.label}
+            texto={t.texto}
+            onClick={() => setTipo(t.value)}
+          />
+        ))}
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <div className="es-caption-label">Datos</div>
+        <TextField
+          className="max-w-none"
+          label="Nombre"
+          placeholder={
+            tipo === "producto" ? "Galaxy A55" : tipo === "combo" ? "Combo A55 con forro" : "Cambio de pantalla"
+          }
+          hint={tipo === "producto" ? "Sin color ni memoria: eso va en las variantes." : undefined}
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value)}
+          error={error("nombre")}
+        />
+        <div className="callout">Categoría</div>
+        <Chips
+          label="Categoría"
+          opciones={[...categorias.map((c) => ({ value: c.nombre, label: c.nombre })), { value: OTRA, label: "Otra" }]}
+          valor={categoria}
+          onElegir={(v) => {
+            setCategoria(v);
+            // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
+            if (["cel", "tab"].includes(categorias.find((c) => c.nombre === v)?.id ?? "")) setSerializado(true);
+          }}
+        />
+        {categoria === OTRA ? (
+          <TextField
+            className="max-w-none"
+            label="Nombre de la categoría"
+            value={otra}
+            onChange={(e) => setOtra(e.target.value)}
+          />
+        ) : null}
+        <Fallo texto={error("categoria") ?? ""} />
+        <datalist id="marcas-inventario">
+          {[...new Set(marcas.map((m) => m.nombre))].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <TextField
+          className="max-w-none"
+          label="Marca"
+          placeholder="Opcional"
+          list="marcas-inventario"
+          autoComplete="off"
+          value={marca}
+          onChange={(e) => setMarca(e.target.value)}
+        />
+        <TextField
+          className="max-w-none"
+          label="Precio de venta"
+          placeholder="$ 0"
+          inputMode="numeric"
+          hint="Con IVA incluido."
+          value={precio ? cop(precio) : ""}
+          onChange={(e) => setPrecio(soloNumero(e.target.value))}
+          error={error("precio")}
+        />
+        <TextField
+          className="max-w-none"
+          label="Garantía en meses"
+          placeholder="Opcional, por ejemplo 12"
+          inputMode="numeric"
+          value={garantia ? String(garantia) : ""}
+          onChange={(e) => setGarantia(soloNumero(e.target.value, 3))}
+          error={error("garantia")}
+        />
+      </section>
+
+      {tipo === "combo" ? (
+        <section className="flex flex-col gap-3">
+          <div className="es-caption-label">Qué trae el combo</div>
+          {componentes.map((c, i) => (
+            <div key={c.varianteId} className="es-card flex flex-col gap-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <span className="headline">
+                  {mapa.has(c.varianteId) ? nombreCompleto(mapa.get(c.varianteId)!) : ""}
+                </span>
+                <Button
+                  variant="plain"
+                  size="sm"
+                  className="text-danger-text"
+                  onClick={() => setComponentes((p) => p.filter((_, j) => j !== i))}
+                >
+                  Quitar
+                </Button>
+              </div>
+              <Cantidad
+                label="Cantidad en cada combo"
+                valor={c.cantidad}
+                onChange={(n) => setComponentes((p) => p.map((x, j) => (j === i ? { ...x, cantidad: n } : x)))}
+              />
+            </div>
+          ))}
+          <BuscarVariante
+            label="Agregar al combo"
+            variantes={(variantes ?? []).filter(
+              (v) => v.activa && v.tipo === "producto" && !componentes.some((c) => c.varianteId === v.id),
+            )}
+            mapa={mapa}
+            onElegir={(v) => setComponentes((p) => [...p, { varianteId: v.id, cantidad: 1 }])}
+            error={error("componentes")}
+          />
+        </section>
+      ) : null}
+
+      {tipo === "producto" ? (
+        <>
+          <section className="flex flex-col gap-3">
+            <div className="es-caption-label">¿Viene en varias versiones?</div>
+            <div className="callout text-ink-secondary">
+              Toca las que tengas; se arma una variante por cada combinación. Si solo hay una, sigue sin elegir.
+            </div>
+            {ATRIBUTOS.map((a) => (
+              <Atributo
+                key={a.nombre}
+                nombre={a.nombre}
+                sugeridos={a.valores}
+                valor={elegidos[a.nombre] ?? []}
+                onChange={(v) => setElegidos((p) => ({ ...p, [a.nombre]: v }))}
+              />
+            ))}
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <div className="es-caption-label">Cuántos hay</div>
+            <Toggle checked={serializado} onChange={setSerializado} label="Cada equipo tiene IMEI o serial" />
+            <div className="grid grid-cols-2 gap-3">
+              <TextField
+                className="max-w-none"
+                label="Costo por unidad"
+                placeholder="Opcional"
+                inputMode="numeric"
+                hint="Solo lo ve administración."
+                value={costo ? cop(costo) : ""}
+                onChange={(e) => setCosto(soloNumero(e.target.value))}
+              />
+              <TextField
+                className="max-w-none"
+                label="Avisar cuando queden"
+                placeholder="No avisar"
+                inputMode="numeric"
+                value={minimo ? String(minimo) : ""}
+                onChange={(e) => setMinimo(soloNumero(e.target.value, 4))}
+              />
+            </div>
+            {lista.slice(0, MAX_VARIANTES).map((atributos, i) => {
+              const n = nombreVariante(atributos);
+              const f = fila(n);
+              return (
+                <div key={n} role="group" aria-label={n || "Existencias"} className="es-card flex flex-col gap-3 p-4">
+                  {n ? <div className="headline">{n}</div> : null}
+                  {serializado ? (
+                    <Seriales
+                      valor={f.seriales}
+                      onChange={(seriales) => cambiar(n, { seriales })}
+                      error={error(`seriales${i}`)}
+                    />
+                  ) : (
+                    <Cantidad label="Cantidad" valor={f.cantidad} onChange={(cantidad) => cambiar(n, { cantidad })} />
+                  )}
+                  <details open={!!error(`codigo${i}`) || undefined}>
+                    <summary className="callout cursor-pointer text-accent-text">Más opciones</summary>
+                    <div className="mt-3 flex flex-col gap-3">
+                      <TextField
+                        className="max-w-none"
+                        label="Código de barras"
+                        placeholder="Opcional"
+                        autoComplete="off"
+                        value={f.codigo}
+                        onChange={(e) => cambiar(n, { codigo: e.target.value })}
+                        error={error(`codigo${i}`)}
+                      />
+                      {n ? (
+                        <div className="grid grid-cols-2 gap-3">
+                          <TextField
+                            className="max-w-none"
+                            label="Precio propio"
+                            placeholder={precio ? cop(precio) : "El mismo"}
+                            inputMode="numeric"
+                            value={f.precio ? cop(f.precio) : ""}
+                            onChange={(e) => cambiar(n, { precio: soloNumero(e.target.value) })}
+                          />
+                          <TextField
+                            className="max-w-none"
+                            label="Costo propio"
+                            placeholder={costo ? cop(costo) : "El mismo"}
+                            inputMode="numeric"
+                            value={f.costo ? cop(f.costo) : ""}
+                            onChange={(e) => cambiar(n, { costo: soloNumero(e.target.value) || null })}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  </details>
+                </div>
+              );
+            })}
+          </section>
+        </>
+      ) : null}
+    </Marco>
+  );
+}
+
+function Atributo(props: { nombre: string; sugeridos: string[]; valor: string[]; onChange: (v: string[]) => void }) {
+  const [texto, setTexto] = useState("");
+  const opciones = [...new Set([...props.sugeridos, ...props.valor])];
+  function agregar() {
+    const v = texto.trim().replace(/\s+/g, " ").slice(0, 40);
+    if (v && !props.valor.includes(v)) props.onChange([...props.valor, v]);
+    setTexto("");
+  }
+  return (
+    <details className="es-card p-4" open={props.valor.length ? true : undefined}>
+      <summary className="headline cursor-pointer">
+        {props.nombre}
+        {props.valor.length ? <span className="callout text-ink-secondary"> · {props.valor.join(", ")}</span> : null}
+      </summary>
+      <div className="mt-3 flex flex-col gap-3">
+        {opciones.length ? (
+          <Chips
+            label={props.nombre}
+            opciones={opciones.map((o) => ({ value: o, label: o }))}
+            valor={props.valor}
+            onElegir={(v) =>
+              props.onChange(props.valor.includes(v) ? props.valor.filter((x) => x !== v) : [...props.valor, v])
+            }
+          />
+        ) : null}
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            agregar();
+          }}
+          onBlur={agregar}
+        >
+          <TextField
+            className="max-w-none min-w-0 flex-1"
+            label={`Otro valor de ${props.nombre.toLowerCase()}`}
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+          />
+          <Button type="submit" variant="tinted">
+            Agregar
+          </Button>
+        </form>
+      </div>
+    </details>
+  );
+}

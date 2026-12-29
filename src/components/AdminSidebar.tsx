@@ -13,6 +13,7 @@ const RUTAS: Record<string, string> = {
   dashboard: "/admin/dashboard",
   clientes: "/admin/clientes",
   ventas: "/admin/ventas",
+  inventario: "/inventario",
   tasas: "/admin/tasas",
   financieras: "/admin/financieras",
   calc: "/calculadora",
@@ -29,6 +30,7 @@ const NAV: SidebarItem[] = [
   { id: "pedidos", label: "Pedidos", icon: "cart", disabled: true },
   { id: "conversaciones", label: "Conversaciones", icon: "chat", disabled: true },
   { id: "ventas", label: "Ventas", icon: "cart" },
+  { id: "inventario", label: "Inventario", icon: "box" },
   { section: "Crédito" },
   { id: "tasas", label: "Tasas", icon: "chart" },
   { id: "financieras", label: "Financieras", icon: "check" },
@@ -42,7 +44,9 @@ const NAV: SidebarItem[] = [
   { id: "usuarios", label: "Usuarios y roles", icon: "person" },
 ];
 
-const NAV_COORDINADOR = NAV.filter((i) => "id" in i && ["dashboard", "clientes", "ventas"].includes(i.id));
+const NAV_COORDINADOR = NAV.filter(
+  (i) => "id" in i && ["dashboard", "clientes", "ventas", "inventario"].includes(i.id),
+);
 
 export function AdminSidebar({
   usuario,

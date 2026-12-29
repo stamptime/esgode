@@ -15,8 +15,8 @@ export const ROL: Record<Rol, string> = {
 export const PERMISOS: Record<Rol, string> = {
   asesor: "registra ventas y ve solo las suyas",
   ejecutivo: "como el asesor, y además usa la calculadora",
-  coordinador: "dashboard, ventas y pagos de todo el equipo, y consulta de clientes",
-  staff: "calculadora, contratos y ventas del equipo",
+  coordinador: "dashboard, inventario, ventas y pagos de todo el equipo, y consulta de clientes",
+  staff: "calculadora, contratos, inventario y ventas del equipo",
   admin: "todo, incluidos tasas, catálogo y usuarios",
 };
 
@@ -28,6 +28,8 @@ export const CALCULADORA: Rol[] = ["admin", "staff", "ejecutivo"];
 export const VENTAS: Rol[] = ROLES;
 /** Dashboard, ventas de todo el equipo, sus pagos y consulta de clientes. */
 export const SUPERVISION: Rol[] = ["admin", "coordinador"];
+/** Registrar productos, entradas, bajas y conteos. Los costos solo los ve administración. */
+export const INVENTARIO: Rol[] = ["admin", "coordinador", "staff"];
 /** De las ventas, solo ven las que registraron. */
 export const SOLO_SUYAS: Rol[] = ["asesor", "ejecutivo"];
 

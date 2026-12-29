@@ -10,7 +10,7 @@ import { Avatar, Badge, Button, SegmentedControl, TextField, cx } from "@/compon
 import { cotizar, type Cotizacion } from "@/lib/finanzas";
 import { cop, fechaHora, pct } from "@/lib/formato";
 import { nombreDe } from "@/lib/formato";
-import { CALCULADORA, CONTRATOS, ROL, SOLO_SUYAS } from "@/lib/roles";
+import { CALCULADORA, CONTRATOS, INVENTARIO, ROL, SOLO_SUYAS } from "@/lib/roles";
 import { cerrarSesion, useRequerirRol, useStore } from "@/lib/store";
 import type { Datos, Tasa, Usuario } from "@/lib/types";
 
@@ -59,7 +59,7 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
   });
   const elegida = opciones.find((o) => o.financiera.id === financieraId) ?? opciones[0];
 
-  const productos = datos.productos.filter((p) => p.activo && p.marcaId === marca?.id);
+  const productos = datos.productos.filter((p) => p.activo && p.tipo === "producto" && p.marcaId === marca?.id);
   // El producto solo cuenta mientras el precio siga siendo el suyo.
   const producto = productos.find((p) => p.id === productoId && p.precio === precio);
 
@@ -133,6 +133,11 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
               <Link href="/ventas" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
                 {SOLO_SUYAS.includes(usuario.rol) ? "Mis ventas" : "Ventas"}
               </Link>
+              {INVENTARIO.includes(usuario.rol) ? (
+                <Link href="/inventario" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
+                  Inventario
+                </Link>
+              ) : null}
               <Button variant="secondary" onClick={cerrarSesion}>
                 Cerrar sesión
               </Button>

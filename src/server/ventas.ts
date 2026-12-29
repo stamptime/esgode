@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import type { Usuario, Venta, VentaNueva } from "@/lib/types";
+import type { Usuario, Variante, Venta, VentaNueva } from "@/lib/types";
 import {
   EMISOR,
   IVA,
@@ -12,9 +12,11 @@ import {
   totalesVenta,
   type Catalogo,
 } from "@/lib/ventas";
+import { salidasDeVenta } from "@/lib/inventario";
 import { ADMIN, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
+import { devolucionSql, leerVariantes, salidaSql } from "./existencias";
 
 // Acciones de ventas. El staff y los asesores venden y descargan el comprobante; marcar la
 // factura electrónica como emitida y anular son de administración.
@@ -112,6 +114,31 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
       { readOnly: true },
     );
     const { lineas, nuevos } = resolverCatalogo(v.lineas, { categorias, marcas, productos } as Catalogo, randomUUID);
+    // Un producto recién creado estrena su variante; con IMEI, queda como equipo que se controla uno por uno.
+    const variantes = new Map((await leerVariantes(false)).map((x) => [x.id, x]));
+    const creadas = nuevos.productos.map((p) => ({
+      id: randomUUID(),
+      productoId: p.id,
+      serializado: lineas.some((l) => l.productoId === p.id && l.imeis?.length),
+    }));
+    for (const l of lineas) {
+      const opciones = [...variantes.values()].filter((x) => x.productoId === l.productoId);
+      const creada = creadas.find((x) => x.productoId === l.productoId);
+      l.varianteId =
+        creada?.id ??
+        opciones.find((x) => x.id === l.varianteId)?.id ??
+        (opciones.length === 1 ? opciones[0].id : null);
+      if (!l.varianteId && opciones.length)
+        throw new Invalido(`«${l.descripcion}» tiene variantes: quítalo y elige en la lista la que vendes.`);
+    }
+    const conocidas = new Map<string, Pick<Variante, "id" | "tipo" | "componentes">>([
+      ...variantes,
+      ...creadas.map(
+        (x) => [x.id, { ...x, tipo: "producto" as const, componentes: [] as Variante["componentes"] }] as const,
+      ),
+    ]);
+    const salidas = salidasDeVenta(lineas, conocidas);
+    const seriales = lineas.flatMap((l) => l.imeis ?? []);
     for (let intento = 0; ; intento++) {
       try {
         // El año es el de Colombia: el servidor corre en UTC.
@@ -122,9 +149,11 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
             (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
           ),
           ...nuevos.productos.map(
-            (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia)
-              values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia})`,
+            (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, serializado)
+              values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia},
+                ${creadas.some((x) => x.productoId === p.id && x.serializado)})`,
           ),
+          ...creadas.map((x) => sql`insert into variantes (id, producto_id) values (${x.id}, ${x.productoId})`),
           sql`
           insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id,
             pago, pagado_en, pagado_por)
@@ -135,6 +164,7 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
             ${v.pago}, ${v.pago === "pagada" ? new Date().toISOString() : null}::timestamptz, ${v.pago === "pagada" ? u.nombre : null}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
           on conflict (id) do nothing`,
+          ...salidaSql(id, salidas, seriales, u),
           // El cliente queda para la próxima venta; un dato en blanco no borra el que ya estaba.
           ...(clave
             ? [
@@ -182,9 +212,12 @@ export async function anularVenta(id: string, motivo: string): Promise<Respuesta
       .trim()
       .slice(0, 300);
     if (m.length < 5) throw new Invalido("Escribe el motivo de la anulación.");
-    const filas = await sql`update ventas set anulada = true, motivo_anulacion = ${`${m} (${u.nombre})`},
-        cambios = cambios + 1
-      where id = ${String(id)} and not anulada returning id`;
+    // Lo vendido vuelve al inventario en la misma operación.
+    const [filas] = await sql.transaction([
+      sql`update ventas set anulada = true, motivo_anulacion = ${`${m} (${u.nombre})`}, cambios = cambios + 1
+        where id = ${String(id)} and not anulada returning id`,
+      ...devolucionSql(String(id), u),
+    ]);
     if (!filas.length) throw new Invalido("Esta venta ya está anulada.");
     return { venta: await leer(id, u) };
   });

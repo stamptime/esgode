@@ -151,7 +151,7 @@ export const crearFinanciera = (nombre: string) => escribir(servidor.crearFinanc
 export const actualizarFinanciera = (id: string, nombre: string) => escribir(servidor.actualizarFinanciera(id, nombre));
 export const eliminarFinanciera = (id: string) => escribir(servidor.eliminarFinanciera(id));
 
-type ProductoEditable = Omit<Producto, "id" | "categoriaId">;
+type ProductoEditable = Omit<Producto, "id" | "categoriaId" | "tipo">;
 export const crearProducto = (datos: ProductoEditable) => escribir(servidor.crearProducto(datos));
 export const actualizarProducto = (id: string, datos: ProductoEditable) =>
   escribir(servidor.actualizarProducto(id, datos));

@@ -1,5 +1,6 @@
 import { ACREEDORES, ELEX, ACREEDOR } from "./contratos";
 import { cop, fecha } from "./formato";
+import { errorSerial, limpiarSerial } from "./inventario";
 import type {
   Acreedor,
   Categoria,
@@ -174,7 +175,8 @@ export function erroresVenta(v: VentaNueva): Record<string, string> {
     if (!l.productoId && !l.categoria) e[`categoria${i}`] = "Escribe la categoría para agregarlo al catálogo.";
     l.imeis.forEach((imei, j) => {
       if (!imei) return;
-      if (imei.length !== 15) e[`imei${i}-${j}`] = "El IMEI tiene 15 dígitos.";
+      const malo = errorSerial(imei);
+      if (malo) e[`imei${i}-${j}`] = malo;
       else if (vistos.has(imei)) e[`imei${i}-${j}`] = "Este IMEI está repetido en la venta.";
       vistos.add(imei);
     });
@@ -222,12 +224,11 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
     cliente: limpiarCliente(v?.cliente),
     lineas: (Array.isArray(v?.lineas) ? v.lineas : []).slice(0, MAX_LINEAS).map((l) => ({
       productoId: l?.productoId ? texto(l.productoId, 60) : null,
+      varianteId: l?.varianteId ? texto(l.varianteId, 60) : null,
       descripcion: texto(l?.descripcion, 120),
       detalle: texto(l?.detalle, 80),
       // Los vacíos se conservan para que los errores apunten al campo correcto; no se guardan.
-      imeis: (Array.isArray(l?.imeis) ? l.imeis : [])
-        .slice(0, MAX_IMEIS)
-        .map((x) => texto(x, 30).replace(/[^0-9]/g, "")),
+      imeis: (Array.isArray(l?.imeis) ? l.imeis : []).slice(0, MAX_IMEIS).map(limpiarSerial),
       categoria: texto(l?.categoria, 80),
       marca: texto(l?.marca, 80),
       garantia: entero(l?.garantia, 999),

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { cop, esHoy, fechaHora } from "@/lib/formato";
 import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
+import { textoSeriales } from "@/lib/inventario";
 import { useSesion } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVentasEnVivo } from "@/lib/useVentasEnVivo";
@@ -236,7 +237,7 @@ function Detalle(props: {
               {l.cantidad} × {l.descripcion}
               {l.detalle ? <span className="footnote block text-ink-secondary">{l.detalle}</span> : null}
               {l.imeis?.length ? (
-                <span className="footnote block text-ink-secondary">IMEI: {l.imeis.join(", ")}</span>
+                <span className="footnote block text-ink-secondary">{textoSeriales(l.imeis)}</span>
               ) : null}
               {l.garantia ? (
                 <span className="footnote block text-ink-secondary">{textoGarantia(l, v.creadoEn)}</span>

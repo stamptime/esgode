@@ -101,6 +101,8 @@ async function setup() {
       (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, activo)
         values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.activo})`,
     ),
+    sql`insert into variantes (id, producto_id) select gen_random_uuid()::text, id from productos`,
+    sql`update productos set serializado = true`,
     ...TASAS_SEMILLA.map(
       (
         t,
@@ -233,6 +235,85 @@ const MIGRACIONES = {
     sql`alter table usuarios add constraint usuarios_rol_check check (rol in ('admin', 'staff', 'asesor', 'ejecutivo', 'coordinador'))`,
     sql`alter table invitaciones drop constraint if exists invitaciones_rol_check`,
     sql`alter table invitaciones add constraint invitaciones_rol_check check (rol in ('admin', 'staff', 'asesor', 'ejecutivo', 'coordinador'))`,
+  ],
+  // Inventario. Todo producto tiene al menos una variante; las existencias son de la variante y
+  // siempre iguales a la suma de sus movimientos, que no se editan ni se borran.
+  "2026-12-inventario": [
+    sql`alter table productos
+      add column if not exists tipo text not null default 'producto' check (tipo in ('producto', 'servicio', 'combo')),
+      add column if not exists serializado boolean not null default false`,
+    sql`create table if not exists variantes (
+      id text primary key,
+      producto_id text not null references productos(id) on delete cascade,
+      numero serial unique,
+      nombre text not null default '',
+      atributos jsonb not null default '{}',
+      codigo text not null default '',
+      precio bigint check (precio > 0),
+      minimo int not null default 0 check (minimo >= 0),
+      activa boolean not null default true,
+      existencias int not null default 0,
+      costo numeric(14, 2) check (costo >= 0),
+      creado_en timestamptz not null default now(),
+      unique (producto_id, nombre))`,
+    sql`create unique index if not exists variantes_codigo on variantes (codigo) where codigo <> ''`,
+    sql`create table if not exists movimientos (
+      id text primary key,
+      orden bigserial,
+      variante_id text not null references variantes(id) on delete restrict,
+      tipo text not null check (tipo in ('entrada', 'venta', 'anulacion', 'baja', 'conteo')),
+      cantidad int not null check (cantidad <> 0),
+      costo numeric(14, 2),
+      motivo text not null default '',
+      venta_id text,
+      operacion text,
+      creado_por text not null,
+      creado_por_id text,
+      creado_en timestamptz not null default now())`,
+    // Un reintento no descuenta ni suma dos veces.
+    sql`create unique index if not exists movimientos_venta on movimientos (venta_id, variante_id, tipo) where venta_id is not null`,
+    sql`create unique index if not exists movimientos_operacion on movimientos (operacion, variante_id) where operacion is not null`,
+    sql`create index if not exists movimientos_variante on movimientos (variante_id, orden desc)`,
+    // Cada equipo con IMEI o serial. Uno vendido puede volver a entrar, así que solo es único entre los disponibles.
+    sql`create table if not exists unidades (
+      id text primary key,
+      variante_id text not null references variantes(id) on delete cascade,
+      serial text not null,
+      estado text not null default 'disponible' check (estado in ('disponible', 'vendida', 'baja')),
+      costo numeric(14, 2),
+      venta_id text,
+      creado_en timestamptz not null default now())`,
+    sql`create unique index if not exists unidades_serial on unidades (serial) where estado = 'disponible'`,
+    sql`create index if not exists unidades_variante on unidades (variante_id)`,
+    sql`create index if not exists unidades_venta on unidades (venta_id)`,
+    sql`create table if not exists combo_items (
+      producto_id text not null references productos(id) on delete cascade,
+      variante_id text not null references variantes(id) on delete restrict,
+      cantidad int not null check (cantidad > 0),
+      primary key (producto_id, variante_id))`,
+    sql`create table if not exists conteos (
+      id text primary key,
+      categoria_id text references categorias(id) on delete set null,
+      estado text not null default 'abierto' check (estado in ('abierto', 'aplicado', 'cancelado')),
+      creado_por text not null,
+      creado_en timestamptz not null default now(),
+      cerrado_por text,
+      cerrado_en timestamptz)`,
+    sql`create unique index if not exists conteos_abierto on conteos (estado) where estado = 'abierto'`,
+    // "esperado" es lo que decía el sistema al contar: una venta posterior no daña la diferencia.
+    sql`create table if not exists conteo_lineas (
+      conteo_id text not null references conteos(id) on delete cascade,
+      variante_id text not null references variantes(id) on delete cascade,
+      contado int not null check (contado >= 0),
+      seriales jsonb not null default '[]',
+      esperado int not null,
+      esperados jsonb not null default '[]',
+      contado_por text not null,
+      contado_en timestamptz not null default now(),
+      primary key (conteo_id, variante_id))`,
+    sql`insert into variantes (id, producto_id) select gen_random_uuid()::text, id from productos p
+      where not exists (select 1 from variantes v where v.producto_id = p.id)`,
+    sql`update productos set serializado = true where categoria_id in ('cel', 'tab')`,
   ],
 };
 

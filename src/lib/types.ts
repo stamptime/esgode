@@ -52,6 +52,87 @@ export interface Producto {
   precio: number; // pesos, sin decimales
   activo: boolean; // solo los activos aparecen en la calculadora
   garantia: number; // meses que se proponen al venderlo; 0 sin definir
+  tipo: TipoProducto;
+}
+
+/** Un servicio no lleva existencias; un combo descuenta las de sus componentes. */
+export type TipoProducto = "producto" | "servicio" | "combo";
+
+/** Lo que se vende y se cuenta: un producto en un color, una memoria… */
+export interface Variante {
+  id: string;
+  productoId: string;
+  tipo: TipoProducto;
+  serializado: boolean; // cada unidad con su IMEI o serial
+  producto: string; // "Samsung Galaxy A55"
+  variante: string; // "256 GB · Negro" · "" si solo hay una
+  sku: string; // "ESG-00012"
+  codigo: string; // código de barras
+  categoriaId: string;
+  precio: number;
+  garantia: number;
+  minimo: number; // avisa al llegar a esta cantidad; 0 no avisa
+  existencias: number;
+  seriales: string[]; // los disponibles
+  componentes: { varianteId: string; cantidad: number }[];
+  activa: boolean;
+  costo?: number | null; // promedio, solo llega a administración
+}
+
+export interface Movimiento {
+  id: string;
+  varianteId: string;
+  tipo: "entrada" | "venta" | "anulacion" | "baja" | "conteo";
+  cantidad: number;
+  saldo: number;
+  motivo: string;
+  ventaId: string | null;
+  creadoPor: string;
+  creadoEn: string;
+  costo?: number | null;
+}
+
+export interface VarianteNueva {
+  atributos: Record<string, string>;
+  precio: number; // 0: el del producto
+  codigo: string;
+  minimo: number;
+  cantidad: number; // existencias iniciales; con IMEI cuentan los seriales
+  seriales: string[];
+  costo: number | null;
+}
+export interface ProductoNuevo {
+  tipo: TipoProducto;
+  nombre: string;
+  categoria: string;
+  marca: string;
+  precio: number;
+  garantia: number;
+  serializado: boolean;
+  variantes: VarianteNueva[];
+  componentes: { varianteId: string; cantidad: number }[];
+}
+export interface LineaEntrada {
+  varianteId: string;
+  cantidad: number;
+  seriales: string[];
+  costo: number | null;
+}
+
+export interface Conteo {
+  id: string;
+  categoriaId: string | null;
+  creadoPor: string;
+  creadoEn: string;
+  lineas: LineaConteo[];
+}
+export interface LineaConteo {
+  varianteId: string;
+  contado: number;
+  seriales: string[];
+  esperado: number;
+  esperados: string[]; // seriales que el sistema daba por disponibles
+  contadoPor: string;
 }
 
 // Unicidad: una Tasa por (categoriaId, marcaId, financieraId).
@@ -204,6 +285,7 @@ export type MedioPago = "efectivo" | "transferencia" | "tarjeta" | "credito";
 
 export interface LineaVenta {
   productoId: string | null; // null si no está en el catálogo
+  varianteId?: string | null; // la que sale del inventario
   descripcion: string; // copia del nombre: el comprobante no cambia si cambia el catálogo
   detalle: string; // serial, color…
   imeis?: string[]; // sin él en las ventas anteriores a este campo

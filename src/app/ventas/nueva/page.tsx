@@ -3,11 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
+import { BuscarVariante, Chips } from "@/components/inventario/piezas";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
-import { cop, nombreDe } from "@/lib/formato";
+import { cop } from "@/lib/formato";
+import { disponibles, limpiarSerial, nombreCompleto } from "@/lib/inventario";
 import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
+import { useVariantes } from "@/lib/useInventario";
 import {
   DOCUMENTOS,
   IVA,
@@ -29,9 +32,9 @@ import type {
   LineaNueva,
   EstadoPago,
   MedioPago,
-  Producto,
   TipoDocumento,
   Usuario,
+  Variante,
   VentaNueva,
 } from "@/lib/types";
 
@@ -57,7 +60,6 @@ const retirar = (c: ClienteNuevo, guardado: ClienteNuevo): ClienteNuevo => {
   for (const k of RECORDADOS) if (r[k] === guardado[k]) r[k] = "";
   return r;
 };
-const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const soloNumero = (s: string) => Number(s.replace(/\D/g, "").slice(0, 9));
 
 export default function NuevaVentaPage() {
@@ -92,7 +94,7 @@ function Formulario({
   // El mismo id en cada reintento: si la respuesta se pierde, la venta no se duplica.
   const [id] = useState(() => crypto.randomUUID());
   const [d, setD] = useState<VentaNueva>(VACIA);
-  const [busca, setBusca] = useState("");
+  const { variantes, mapa, error: sinCatalogo } = useVariantes("venta");
   const [intentado, setIntentado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState("");
@@ -128,31 +130,25 @@ function Formulario({
   const linea = (i: number, parche: Partial<LineaNueva>) =>
     setD((p) => ({ ...p, lineas: p.lineas.map((l, j) => (j === i ? { ...l, ...parche } : l)) }));
 
-  function agregar(p?: Producto) {
+  function agregar(nombre: string, v?: Variante, serial?: string) {
     const nueva: LineaNueva = {
-      productoId: p?.id ?? null,
-      descripcion: p ? `${nombreDe(datos.marcas, p.marcaId)} ${p.nombre}` : busca.trim(),
+      productoId: v?.productoId ?? null,
+      varianteId: v?.id ?? null,
+      descripcion: nombre,
       detalle: "",
-      imeis: [],
+      imeis: serial ? [serial] : [],
       categoria: "",
       marca: "",
       cantidad: 1,
-      precio: p?.precio ?? 0,
-      garantia: p?.garantia ?? 0,
+      precio: v?.precio ?? 0,
+      garantia: v?.garantia ?? 0,
     };
     setD((x) => ({ ...x, lineas: [...x.lineas, nueva] }));
-    setBusca("");
   }
 
   const errores = erroresVenta(limpiarVenta(d));
   const error = (k: string) => (intentado ? errores[k] : undefined);
   const totales = totalesVenta(d.lineas);
-  const q = sinTildes(busca.trim());
-  const sugeridos = q
-    ? datos.productos
-        .filter((p) => p.activo && sinTildes(`${nombreDe(datos.marcas, p.marcaId)} ${p.nombre}`).includes(q))
-        .slice(0, 5)
-    : [];
   const lleno = d.lineas.length >= MAX_LINEAS;
 
   async function registrar() {
@@ -221,18 +217,27 @@ function Formulario({
               value={l.detalle}
               onChange={(e) => linea(i, { detalle: e.target.value })}
             />
+            <Existencias
+              linea={l}
+              mapa={mapa}
+              onSeriales={(imeis) =>
+                linea(
+                  i,
+                  mapa.get(l.varianteId ?? "")?.tipo === "combo" ? { imeis } : { imeis, cantidad: imeis.length || 1 },
+                )
+              }
+            />
             {l.imeis.map((imei, j) => (
               <div key={j} className="flex items-start gap-2">
                 <TextField
                   className="max-w-none flex-1"
                   label={`IMEI ${j + 1}`}
-                  placeholder="15 dígitos"
-                  inputMode="numeric"
+                  placeholder="IMEI de 15 dígitos o serial"
                   autoComplete="off"
                   value={imei}
                   onChange={(e) =>
                     linea(i, {
-                      imeis: l.imeis.map((x, k) => (k === j ? e.target.value.replace(/\D/g, "").slice(0, 15) : x)),
+                      imeis: l.imeis.map((x, k) => (k === j ? limpiarSerial(e.target.value) : x)),
                     })
                   }
                   error={error(`imei${i}-${j}`)}
@@ -261,7 +266,8 @@ function Formulario({
             {l.productoId ? null : (
               <div className="flex flex-col gap-3 rounded-md bg-surface-sunken p-3">
                 <div className="footnote text-ink-secondary">
-                  Producto nuevo: al registrar la venta se agrega al catálogo con este precio y garantía.
+                  Producto nuevo: al registrar la venta se agrega al catálogo y al inventario con este precio y
+                  garantía.
                 </div>
                 <TextField
                   className="max-w-none"
@@ -332,39 +338,25 @@ function Formulario({
           <div className="footnote text-ink-secondary">Una venta lleva hasta {MAX_LINEAS} productos.</div>
         ) : (
           <>
-            <TextField
-              className="max-w-none"
+            <BuscarVariante
               label="Agregar producto"
-              placeholder="Busca en el catálogo o escribe el nombre"
-              leading="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              error={error("lineas")}
-            />
-            {q ? (
-              <div className="es-card flex flex-col overflow-hidden p-0">
-                {sugeridos.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="flex min-h-11 cursor-pointer items-center justify-between gap-3 border-b border-hairline px-4 py-2.5 text-left active:bg-surface-hover"
-                    onClick={() => agregar(p)}
-                  >
-                    <span className="callout">
-                      {nombreDe(datos.marcas, p.marcaId)} {p.nombre}
-                    </span>
-                    <span className="data whitespace-nowrap">{cop(p.precio)}</span>
-                  </button>
-                ))}
+              variantes={variantes ?? []}
+              mapa={mapa}
+              onElegir={(v, serial) => agregar(nombreCompleto(v), v, serial)}
+              error={error("lineas") ?? (sinCatalogo || undefined)}
+              otra={(texto, limpiar) => (
                 <button
                   type="button"
                   className="callout min-h-11 cursor-pointer px-4 py-2.5 text-left font-semibold text-accent-text active:bg-surface-hover"
-                  onClick={() => agregar()}
+                  onClick={() => {
+                    agregar(texto);
+                    limpiar();
+                  }}
                 >
-                  Agregar «{busca.trim()}» como producto nuevo
+                  Agregar «{texto}» como producto nuevo
                 </button>
-              </div>
-            ) : null}
+              )}
+            />
           </>
         )}
       </section>
@@ -496,5 +488,49 @@ function Formulario({
         </div>
       </section>
     </Marco>
+  );
+}
+
+/** Qué equipo sale y aviso si el sistema dice que no alcanza; nunca frena la venta. */
+function Existencias(props: {
+  linea: LineaNueva;
+  mapa: Map<string, Variante>;
+  onSeriales: (seriales: string[]) => void;
+}) {
+  const { linea: l, mapa } = props;
+  const v = l.varianteId ? mapa.get(l.varianteId) : undefined;
+  if (!v) return null;
+  const hay = disponibles(v, mapa);
+  // En un combo, los equipos con IMEI son los de sus componentes.
+  const seriales =
+    v.tipo === "combo" ? v.componentes.flatMap((c) => mapa.get(c.varianteId)?.seriales ?? []) : v.seriales;
+  return (
+    <>
+      {seriales.length ? (
+        <div className="flex flex-col gap-2">
+          <div className="callout">¿Cuál sale? Toca el IMEI o serial.</div>
+          <div className="max-h-44 overflow-y-auto">
+            <Chips
+              label="IMEI o serial que sale"
+              opciones={seriales.map((s) => ({ value: s, label: s }))}
+              valor={l.imeis}
+              onElegir={(s) =>
+                props.onSeriales(
+                  l.imeis.includes(s)
+                    ? l.imeis.filter((x) => x !== s)
+                    : [...l.imeis.filter(Boolean), s].slice(0, MAX_IMEIS),
+                )
+              }
+            />
+          </div>
+        </div>
+      ) : null}
+      {hay != null && hay < l.cantidad ? (
+        <div className="callout text-ink-secondary" role="status">
+          {hay > 0 ? `El sistema solo tiene ${hay}.` : "El sistema no tiene existencias."} Puedes venderlo; quedará «Por
+          revisar» en el inventario.
+        </div>
+      ) : null}
+    </>
   );
 }

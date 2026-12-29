@@ -25,7 +25,7 @@ async function leerDatos(rol: Rol): Promise<Datos> {
       sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
       sql`select id, nombre from financieras order by orden`,
       sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre,
-            precio::float8 as precio, activo, garantia from productos order by orden`,
+            precio::float8 as precio, activo, garantia, tipo from productos order by orden`,
       sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", financiera_id as "financieraId",
             tipo, tasa::float8 as tasa, plazos, inicial_min as "inicialMin", activa,
             actualizado_en as "actualizadoEn", actualizado_por as "actualizadoPor"
@@ -93,6 +93,12 @@ async function comoAdmin(escribir: (admin: Usuario) => Promise<string | void>): 
     const codigo = (e as { code?: string }).code;
     if (codigo === "23505")
       return { ok: false, error: "Ya existe un registro igual; cambia el nombre o la combinación." };
+    // Eliminar algo del que dependen movimientos o combos borraría la historia del inventario.
+    if (codigo === "23001" || (codigo === "23503" && /delete on table/.test((e as Error).message)))
+      return {
+        ok: false,
+        error: "Tiene productos con historia en el inventario o dentro de un combo. Desactívalos en vez de eliminar.",
+      };
     if (codigo === "23503")
       return { ok: false, error: "Lo que elegiste ya no existe. Recarga la página y vuelve a intentar." };
     console.error(e);
@@ -162,7 +168,7 @@ export async function eliminarFinanciera(id: string) {
   });
 }
 
-type ProductoEditable = Omit<Producto, "id" | "categoriaId">;
+type ProductoEditable = Omit<Producto, "id" | "categoriaId" | "tipo">;
 
 function productoValido(p: ProductoEditable) {
   const precio = Number(p.precio);
@@ -179,9 +185,12 @@ export async function crearProducto(datos: ProductoEditable) {
   return comoAdmin(async () => {
     const p = productoValido(datos);
     const id = randomUUID();
-    await sql`
+    await sql.transaction([
+      sql`
       insert into productos (id, categoria_id, marca_id, nombre, precio, activo, garantia)
-      select ${id}, m.categoria_id, m.id, ${p.nombre}, ${p.precio}, ${p.activo}, ${p.garantia} from marcas m where m.id = ${p.marcaId}`;
+      select ${id}, m.categoria_id, m.id, ${p.nombre}, ${p.precio}, ${p.activo}, ${p.garantia} from marcas m where m.id = ${p.marcaId}`,
+      sql`insert into variantes (id, producto_id) select ${randomUUID()}, id from productos where id = ${id}`,
+    ]);
     return id;
   });
 }

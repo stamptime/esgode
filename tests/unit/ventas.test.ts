@@ -85,7 +85,9 @@ describe("validación", () => {
     } as unknown as VentaNueva;
     const v = limpiarVenta(sucia);
     expect(v.electronica).toBe(false);
-    expect(v.lineas[0]).toEqual(linea({ descripcion: "Cable", categoria: "", cantidad: 0, precio: 0 }));
+    expect(v.lineas[0]).toEqual(
+      linea({ varianteId: null, descripcion: "Cable", categoria: "", cantidad: 0, precio: 0 }),
+    );
   });
 });
 
