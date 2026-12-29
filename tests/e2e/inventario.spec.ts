@@ -30,12 +30,74 @@ async function producto(page: Page, tipo: RegExp, nombre: string, precio: string
     await page.getByLabel("Nombre de la categoría").fill(CATEGORIA);
   }
   await page.getByLabel("Precio de venta").fill(precio);
+  const hay = page.getByRole("radio", { name: /^Ya hay unidades/ });
+  if (await hay.count()) await hay.click();
 }
 async function guardar(page: Page) {
   await page.getByRole("button", { name: "Guardar producto" }).click();
   await page.waitForURL(/\/inventario\/[0-9a-f-]{36}$/);
   return page.url().split("/").pop()!;
 }
+
+test("un producto se registra con sus variantes sin unidades ni precio, y se le suman después", async ({ browser }) => {
+  const staff = await entrar(browser, "staff");
+  staff.setDefaultTimeout(8000);
+  const nombre = nombrePrueba("Vacío");
+  await staff.goto("/inventario/nuevo");
+  await staff.getByLabel("Nombre", { exact: true }).fill(nombre);
+  await staff.getByRole("radio", { name: "Otra", exact: true }).click();
+  await staff.getByLabel("Nombre de la categoría").fill(nombrePrueba("Vacíos"));
+  await staff.getByText("Color", { exact: true }).click();
+  await staff.getByRole("checkbox", { name: "Negro" }).click();
+  await staff.getByRole("checkbox", { name: "Azul" }).click();
+  // Lo escrito en «Ya hay unidades» no cuenta si al final solo se registra.
+  await staff.getByRole("radio", { name: /^Ya hay unidades/ }).click();
+  await staff.getByRole("group", { name: "Negro" }).getByLabel("Cantidad", { exact: true }).fill("3");
+  await staff.getByRole("radio", { name: /^Solo registrarlo/ }).click();
+  await expect(staff.getByText("Se crean 2 variantes sin unidades.")).toBeVisible();
+  await guardar(staff);
+  const negro = staff.getByRole("region", { name: `${nombre} Negro` });
+  await expect(negro.locator(".title-3")).toHaveText("0");
+  await expect(negro).toContainText("Sin precio");
+  await expect(staff.getByRole("region", { name: `${nombre} Azul` }).locator(".title-3")).toHaveText("0");
+  await expect(staff.getByText("Aún no hay movimientos.")).toBeVisible();
+
+  // Llegan dos unidades.
+  await negro.getByRole("button", { name: "Sumar", exact: true }).click();
+  await negro.getByLabel("Cuántos llegaron", { exact: true }).fill("2");
+  await negro
+    .getByRole("button", { name: /^Sumar/ })
+    .last()
+    .click();
+  await expect(negro.locator(".title-3").first()).toHaveText("2");
+
+  // Al vender se exige el precio.
+  await staff.goto("/ventas/nueva");
+  await staff.getByLabel("Agregar producto").fill(nombre);
+  await staff
+    .getByRole("button", { name: new RegExp("Negro") })
+    .first()
+    .click();
+  await staff.getByRole("button", { name: "Registrar venta" }).click();
+  await expect(staff.getByText("Escribe el precio en pesos.")).toBeVisible();
+
+  // Administración puede cambiar otros datos sin definir el precio, y después ponerlo.
+  const admin = await entrar(browser, "admin");
+  await admin.goto("/inventario");
+  await admin.getByPlaceholder("Buscar producto, marca, categoría o IMEI").fill(nombre);
+  await admin.locator("[data-fila]", { hasText: nombre }).click();
+  await admin.getByRole("button", { name: "Editar datos" }).click();
+  await admin.getByRole("textbox", { name: "Garantía en meses" }).fill("6");
+  await admin.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(admin.getByText("Garantía: 6 meses")).toBeVisible();
+  await expect(admin.getByText("Sin precio")).toBeVisible();
+  await admin.getByRole("button", { name: "Editar datos" }).click();
+  await admin.getByRole("textbox", { name: "Precio", exact: true }).fill("50000");
+  await admin.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(admin.getByText("$ 50.000")).toBeVisible();
+  await admin.context().close();
+  await staff.context().close();
+});
 
 test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ browser }) => {
   test.setTimeout(120_000);

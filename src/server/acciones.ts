@@ -303,7 +303,7 @@ type ProductoEditable = Omit<Producto, "id" | "tipo">;
 
 function productoValido(p: ProductoEditable) {
   const precio = Number(p.precio);
-  if (!Number.isInteger(precio) || precio <= 0 || precio > 9_999_999_999)
+  if (!Number.isInteger(precio) || precio < 0 || precio > 9_999_999_999)
     throw new Invalido("Escribe el precio en pesos, sin decimales.");
   const garantia = Number(p.garantia ?? 0);
   if (!Number.isInteger(garantia) || garantia < 0 || garantia > MAX_GARANTIA)

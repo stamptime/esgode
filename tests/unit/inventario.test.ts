@@ -173,6 +173,11 @@ describe("producto nuevo", () => {
     });
     expect(Object.keys(erroresProducto(p))).toEqual(["seriales1"]);
   });
+  it("un producto se registra sin precio ni unidades; un servicio sí lleva precio", () => {
+    const p = limpiarProducto({ ...base, precio: 0, variantes: [{ ...base.variantes[0], cantidad: 0, seriales: [] }] });
+    expect([p.variantes[0].cantidad, erroresProducto(p)]).toEqual([0, {}]);
+    expect(Object.keys(erroresProducto(limpiarProducto({ ...base, precio: 0, tipo: "servicio" })))).toEqual(["precio"]);
+  });
   it("un servicio no lleva existencias y un combo necesita componentes", () => {
     const s = limpiarProducto({ ...base, tipo: "servicio" });
     expect([s.identifica, s.variantes.length, s.variantes[0].cantidad]).toEqual(["", 1, 0]);

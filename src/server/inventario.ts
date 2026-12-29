@@ -234,7 +234,7 @@ export async function agregarVariante(productoId: string, datos: VarianteNueva):
   );
 }
 
-/** El precio de un producto que ya existe solo lo cambia administración. */
+/** El precio de un producto que ya existe solo lo cambia administración. En 0 queda el del producto. */
 export async function editarVariante(
   id: string,
   datos: { codigo: string; minimo: number; precio: number; activa: boolean },
@@ -242,11 +242,11 @@ export async function editarVariante(
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const precio = Math.round(Number(datos?.precio)) || 0;
-      if (!(precio > 0 && precio <= 999_999_999)) throw new Invalido("Escribe el precio de venta en pesos.");
+      if (!(precio >= 0 && precio <= 999_999_999)) throw new Invalido("Escribe el precio de venta en pesos.");
       const minimo = Math.min(Math.max(Math.round(Number(datos?.minimo)) || 0, 0), MAX_CANTIDAD);
       const filas = await sql`
         update variantes v set codigo = ${limpiarCodigo(datos?.codigo)}, minimo = ${minimo}, activa = ${datos?.activa === true},
-          precio = case when ${u.rol === "admin"}::boolean then nullif(${precio}::bigint, p.precio) else v.precio end
+          precio = case when ${u.rol === "admin"}::boolean then nullif(nullif(${precio}::bigint, 0), p.precio) else v.precio end
         from productos p where p.id = v.producto_id and v.id = ${String(id)} returning v.id`;
       if (!filas.length) throw new Invalido("Esa variante ya no existe. Recarga la página.");
       return { id: String(id) };

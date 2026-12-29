@@ -9,6 +9,9 @@ export function cop(n: number): string {
   return "$ " + miles.format(Math.round(n));
 }
 
+/** El precio de un producto, que puede estar sin definir. */
+export const verPrecio = (n: number) => (n ? cop(n) : "Sin precio");
+
 /** `2,1 %` */
 export function pct(n: number): string {
   return porcentaje.format(n) + " %";

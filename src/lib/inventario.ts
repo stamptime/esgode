@@ -244,7 +244,8 @@ export function erroresProducto(p: ProductoNuevo): Record<string, string> {
   const e: Record<string, string> = {};
   if (p.nombre.length < 2) e.nombre = "Escribe el nombre, por ejemplo Galaxy A55.";
   if (!p.categoria) e.categoria = "Elige o escribe la categoría.";
-  if (!p.precio) e.precio = "Escribe el precio de venta en pesos.";
+  // Un producto se puede inventariar antes de saber su precio; al vender se exige.
+  if (!p.precio && p.tipo !== "producto") e.precio = "Escribe el precio de venta en pesos.";
   if (p.garantia > 60) e.garantia = "Hasta 60 meses.";
   const nombres = new Set<string>();
   const codigos = new Set<string>();

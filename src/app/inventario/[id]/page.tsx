@@ -15,7 +15,7 @@ import {
   textoStock,
 } from "@/components/inventario/piezas";
 import { Button, TextField, Toggle } from "@/components/ui";
-import { cop, fechaHora } from "@/lib/formato";
+import { cop, fechaHora, verPrecio } from "@/lib/formato";
 import { ATRIBUTOS, MAX_IMEI_EQUIPO, MOTIVOS_BAJA, nombreCompleto, partesSerial, verSerial } from "@/lib/inventario";
 import { INVENTARIO } from "@/lib/roles";
 import { useRequerirRol } from "@/lib/store";
@@ -111,7 +111,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             </div>
             <div className="flex items-baseline justify-between gap-3">
               <span className="title-3">{esProducto ? v.existencias : textoStock(v, mapa)}</span>
-              <span className="data">{cop(v.precio)}</span>
+              <span className="data">{verPrecio(v.precio)}</span>
             </div>
             {admin && v.costo != null ? (
               <div className="callout text-ink-secondary">Costo promedio: {cop(v.costo)}</div>
@@ -403,7 +403,9 @@ function NuevaVariante({ p, hacer }: { p: Variante; hacer: Hacer }) {
   const [precio, setPrecio] = useState(0);
   return (
     <div className="es-card flex flex-col gap-3 p-4" role="group" aria-label="Variante nueva">
-      <div className="callout text-ink-secondary">Llena solo lo que la diferencia de las demás.</div>
+      <div className="callout text-ink-secondary">
+        Llena solo lo que la diferencia de las demás. Si aún no hay unidades, deja la cantidad vacía.
+      </div>
       {ATRIBUTOS.map((a) => (
         <TextField
           key={a.nombre}

@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { Badge, Button, TextField, Toggle, cx } from "@/components/ui";
-import { cop } from "@/lib/formato";
+import { verPrecio } from "@/lib/formato";
 import {
   ESTADOS_STOCK,
   MAX_CANTIDAD,
@@ -322,7 +322,7 @@ export function BuscarVariante(props: {
                 <span className="callout">{nombreCompleto(v)}</span>
                 <span className="footnote text-ink-secondary">{textoStock(v, props.mapa)}</span>
               </span>
-              <span className="data whitespace-nowrap">{cop(v.precio)}</span>
+              <span className="data whitespace-nowrap">{verPrecio(v.precio)}</span>
             </button>
           ))}
           {props.otra?.(q, () => setBusca("")) ??

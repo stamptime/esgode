@@ -77,6 +77,8 @@ function Formulario({
   const [costo, setCosto] = useState(0);
   const [garantia, setGarantia] = useState(0);
   const [minimo, setMinimo] = useState(1);
+  // Inventariar es también registrar lo que se maneja aunque hoy no haya.
+  const [hay, setHay] = useState(false);
   const [identifica, setIdentifica] = useState<Identifica>(conImei(categoriaId) ? "imei" : "");
   const [elegidos, setElegidos] = useState<Record<string, string[]>>({});
   const [filas, setFilas] = useState<Record<string, Fila>>({});
@@ -100,7 +102,8 @@ function Formulario({
     identifica,
     variantes: lista.map((atributos) => {
       const f = fila(nombreVariante(atributos));
-      return { ...f, atributos, minimo, costo: f.costo ?? (costo || null) };
+      const unidades = hay ? {} : { cantidad: 0, seriales: [] }; // lo escrito antes de cambiar de idea no cuenta
+      return { ...f, ...unidades, atributos, minimo, costo: f.costo ?? (costo || null) };
     }),
     componentes,
   };
@@ -202,7 +205,11 @@ function Formulario({
           label="Precio de venta"
           placeholder="$ 0"
           inputMode="numeric"
-          hint="Con IVA incluido."
+          hint={
+            tipo === "producto"
+              ? "Con IVA incluido. Si aún no lo sabes, déjalo vacío: se pide al vender."
+              : "Con IVA incluido."
+          }
           value={precio ? cop(precio) : ""}
           onChange={(e) => setPrecio(soloNumero(e.target.value))}
           error={error("precio")}
@@ -274,7 +281,21 @@ function Formulario({
           </section>
 
           <section className="flex flex-col gap-3">
-            <div className="es-caption-label">Cuántos hay</div>
+            <div className="es-caption-label">¿Hay unidades hoy?</div>
+            <div className="flex flex-col gap-2" role="radiogroup" aria-label="Unidades">
+              <Opcion
+                on={!hay}
+                titulo="Solo registrarlo"
+                texto="Queda en el inventario con sus variantes en cero. Las unidades se suman cuando lleguen."
+                onClick={() => setHay(false)}
+              />
+              <Opcion
+                on={hay}
+                titulo="Ya hay unidades"
+                texto="Escribe ahora cuántas hay de cada variante, o sus IMEI."
+                onClick={() => setHay(true)}
+              />
+            </div>
             <LlevaIdentifica valor={identifica} onChange={setIdentifica} />
             <div className="grid grid-cols-2 gap-3">
               <TextField
@@ -295,13 +316,18 @@ function Formulario({
                 onChange={(e) => setMinimo(soloNumero(e.target.value, 4))}
               />
             </div>
+            {lista.length > 1 ? (
+              <div className="callout text-ink-secondary" role="status">
+                Se crean {lista.length} variantes{hay ? "." : " sin unidades."}
+              </div>
+            ) : null}
             {lista.slice(0, MAX_VARIANTES).map((atributos, i) => {
               const n = nombreVariante(atributos);
               const f = fila(n);
               return (
                 <div key={n} role="group" aria-label={n || "Existencias"} className="es-card flex flex-col gap-3 p-4">
                   {n ? <div className="headline">{n}</div> : null}
-                  {identifica ? (
+                  {!hay ? null : identifica ? (
                     <Seriales
                       lleva={identifica}
                       valor={f.seriales}
@@ -312,7 +338,9 @@ function Formulario({
                     <Cantidad label="Cantidad" valor={f.cantidad} onChange={(cantidad) => cambiar(n, { cantidad })} />
                   )}
                   <details open={!!error(`codigo${i}`) || undefined}>
-                    <summary className="callout cursor-pointer text-accent-text">Más opciones</summary>
+                    <summary className="callout cursor-pointer text-accent-text">
+                      {n ? "Código, precio y costo propios" : "Código de barras"}
+                    </summary>
                     <div className="mt-3 flex flex-col gap-3">
                       <TextField
                         className="max-w-none"

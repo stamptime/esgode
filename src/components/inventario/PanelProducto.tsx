@@ -5,7 +5,7 @@ import { useState } from "react";
 import { igual } from "@/components/admin/Catalogo";
 import { Stock, soloNumero, textoStock } from "@/components/inventario/piezas";
 import { Button, Icon, TextField, Toggle } from "@/components/ui";
-import { cop, nombreDe } from "@/lib/formato";
+import { cop, nombreDe, verPrecio } from "@/lib/formato";
 import { MAX_GARANTIA } from "@/lib/ventas";
 import type { Marca, Producto, Variante } from "@/lib/types";
 
@@ -31,7 +31,7 @@ export function PanelProducto(props: {
         <Icon name="box" size="lg" className="mt-1 flex-none text-ink-tertiary" />
         <div className="min-w-0">
           <h2 className="title-3 m-0">{props.nombre}</h2>
-          <div className="data text-ink-secondary">{cop(p.precio)}</div>
+          <div className="data text-ink-secondary">{verPrecio(p.precio)}</div>
           <div className="footnote text-ink-secondary">
             {p.garantia ? `Garantía: ${p.garantia} ${p.garantia === 1 ? "mes" : "meses"}` : "Sin garantía escrita"}
             {p.activo ? "" : " · Inactivo"}
@@ -104,7 +104,6 @@ function EditarProducto(props: {
   const errores = {
     nombre: nombre.trim() ? "" : "Escribe el nombre.",
     marca: elegida ? "" : "Esa marca no existe. Agrégala primero en una categoría.",
-    precio: precio > 0 ? "" : "Escribe el precio en pesos.",
     garantia: garantia > MAX_GARANTIA ? `Escribe hasta ${MAX_GARANTIA} meses.` : "",
   };
   const error = (k: keyof typeof errores) => (intentado && errores[k]) || undefined;
@@ -141,9 +140,9 @@ function EditarProducto(props: {
         className="max-w-none"
         label="Precio"
         inputMode="numeric"
+        placeholder="Sin precio"
         value={precio ? cop(precio) : ""}
         onChange={(e) => setPrecio(soloNumero(e.target.value))}
-        error={error("precio")}
       />
       <TextField
         className="max-w-none"

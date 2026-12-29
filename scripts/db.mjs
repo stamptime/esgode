@@ -348,6 +348,11 @@ const MIGRACIONES = {
       drop constraint marcas_categoria_id_fkey,
       add constraint marcas_categoria_id_fkey foreign key (categoria_id) references categorias on delete set null`,
   ],
+  // Un producto se puede registrar sin precio (0); al vender se exige.
+  "2026-12-sin-precio": [
+    sql`alter table productos drop constraint if exists productos_precio_check`,
+    sql`alter table productos add constraint productos_precio_check check (precio >= 0)`,
+  ],
 };
 
 async function migrar() {

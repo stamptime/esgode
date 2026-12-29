@@ -28,7 +28,7 @@ import {
   planDe,
   sumarMeses,
 } from "@/lib/contratos";
-import { cop, decimalATexto, hora, nombreDe, pct, textoADecimal } from "@/lib/formato";
+import { cop, decimalATexto, hora, nombreDe, pct, textoADecimal, verPrecio } from "@/lib/formato";
 import { borrarBorrador, guardarBorrador as guardarLocal, leerBorrador } from "@/lib/borrador";
 import { subirFoto } from "@/lib/fotos";
 import { useRequerirRol, useStore } from "@/lib/store";
@@ -712,14 +712,14 @@ function Formulario({
                                 )
                                 .find((t) => t !== "otro") ?? "otro",
                           });
-                          if (acuerdo && !d.precio) cambiar({ precio: p.precio });
+                          if (acuerdo && !d.precio && p.precio) cambiar({ precio: p.precio });
                           setBuscaEquipo("");
                         }}
                       >
                         <span className="headline">
                           {marca} {p.nombre}
                         </span>
-                        <span className="data">{cop(p.precio)}</span>
+                        <span className="data">{verPrecio(p.precio)}</span>
                       </button>
                     </li>
                   );
