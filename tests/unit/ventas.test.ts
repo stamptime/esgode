@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   claveDocumento,
+  descuentoEnPesos,
   erroresVenta,
   garantiaHasta,
   textoGarantia,
   estadoVenta,
   limpiarVenta,
   nacimientoValido,
+  nombreDescuento,
   numeroVenta,
   porCobrar,
   resolverCatalogo,
@@ -33,6 +35,9 @@ const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
   lineas: [linea()],
   medio: "efectivo",
   pago: "pagada",
+  descuento: 0,
+  descuentoEn: "pesos",
+  sinIva: false,
   notas: "",
   electronica: false,
   ...parche,
@@ -40,7 +45,22 @@ const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
 
 describe("totales", () => {
   it("separan la base y el IVA de un precio que ya lo incluye", () => {
-    expect(totalesVenta(venta().lineas)).toEqual({ total: 119_000, base: 100_000, iva: 19_000 });
+    expect(totalesVenta(venta().lineas)).toMatchObject({ total: 119_000, base: 100_000, iva: 19_000 });
+  });
+  it("el descuento, en pesos o en %, se resta antes de separar el IVA", () => {
+    const en = (descuento: number, descuentoEn: VentaNueva["descuentoEn"]) => venta({ descuento, descuentoEn });
+    expect(descuentoEnPesos(en(10, "porcentaje"))).toBe(11_900);
+    expect(descuentoEnPesos(en(10, "pesos"))).toBe(10);
+    const t = totalesVenta(venta().lineas, 11_900);
+    expect(t).toEqual({ subtotal: 119_000, descuento: 11_900, total: 107_100, base: 90_000, iva: 17_100 });
+    expect(nombreDescuento(t)).toBe("Descuento (10 %)");
+    expect(nombreDescuento({ subtotal: 119_000, descuento: 10_000 })).toBe("Descuento (8,4 %)");
+  });
+  it("el descuento no puede dejar la venta en cero", () => {
+    expect(erroresVenta(venta({ descuento: 118_999 }))).toEqual({});
+    expect(erroresVenta(venta({ descuento: 119_000 }))).toHaveProperty("descuento");
+    expect(erroresVenta(venta({ descuento: 100, descuentoEn: "porcentaje" }))).toHaveProperty("descuento");
+    expect(limpiarVenta({ ...venta(), descuento: -5 }).descuento).toBe(0);
   });
   it("base más IVA siempre da el total, aunque haya redondeo", () => {
     for (const precio of [1, 99, 1_899_901, 3_333_333]) {

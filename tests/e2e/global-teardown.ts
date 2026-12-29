@@ -13,7 +13,10 @@ export default async function globalTeardown() {
     const { blobs } = await list({ prefix: `contratos/${id}/` });
     if (blobs.length) await del(blobs.map((b) => b.pathname));
   }
-  await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"}`;
+  const ventas =
+    await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"} returning id, soportes`;
+  for (const v of ventas)
+    if (v.soportes.length) await del(v.soportes.map((s: { archivo: string }) => `ventas/${v.id}/${s.archivo}`));
   await sql`delete from clientes where nombre like ${"%" + MARCA + "%"}`;
   // Los movimientos y combos protegen sus variantes: se quitan antes que la categoría.
   const prueba = "%" + MARCA + "%";

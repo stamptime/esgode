@@ -1,10 +1,10 @@
 "use client";
 
-import type { Contrato, Foto, HuecoFoto } from "./types";
+import type { Contrato, Foto, HuecoFoto, Venta } from "./types";
 
 // Fotos tomadas con la cámara del celular: se reducen a 1600 px en JPEG antes
 // de subirlas (una foto de iPhone pasa de ~4 MB a ~300 KB) y se suben al
-// contrato por /api/contratos/<id>/fotos.
+// contrato o a la venta por /api.
 
 const LADO_MAX = 1600;
 
@@ -29,19 +29,28 @@ async function comprimir(archivo: File): Promise<Blob> {
   }
 }
 
-/** Sube la foto y devuelve el contrato actualizado; si falla, el error trae el mensaje para mostrar. */
-export async function subirFoto(contratoId: string, hueco: HuecoFoto | "entrega", archivo: File): Promise<Contrato> {
+async function enviar<T>(url: string, archivo: File, campos: Record<string, string> = {}): Promise<T> {
   const form = new FormData();
-  form.set("hueco", hueco);
+  for (const [k, v] of Object.entries(campos)) form.set(k, v);
   form.set("archivo", await comprimir(archivo));
   let r: Response;
   try {
-    r = await fetch(`/api/contratos/${contratoId}/fotos`, { method: "POST", body: form });
+    r = await fetch(url, { method: "POST", body: form });
   } catch {
     throw new Error("No se pudo subir la foto. Revisa tu conexión y vuelve a intentar.");
   }
-  const cuerpo = (await r.json().catch(() => null)) as { ok: boolean; error?: string; contrato?: Contrato } | null;
-  if (!r.ok || !cuerpo?.ok || !cuerpo.contrato)
-    throw new Error(cuerpo?.error ?? "No se pudo subir la foto. Vuelve a intentar.");
-  return cuerpo.contrato;
+  const cuerpo = (await r.json().catch(() => null)) as ({ ok: boolean; error?: string } & T) | null;
+  if (!r.ok || !cuerpo?.ok) throw new Error(cuerpo?.error ?? "No se pudo subir la foto. Vuelve a intentar.");
+  return cuerpo;
 }
+
+/** Sube la foto y devuelve el contrato actualizado; si falla, el error trae el mensaje para mostrar. */
+export const subirFoto = async (contratoId: string, hueco: HuecoFoto | "entrega", archivo: File) =>
+  (await enviar<{ contrato: Contrato }>(`/api/contratos/${contratoId}/fotos`, archivo, { hueco })).contrato;
+
+export const urlSoporte = (ventaId: string, f: Foto) =>
+  `/api/ventas/${ventaId}/soportes/${encodeURIComponent(f.archivo)}`;
+
+/** Sube el comprobante de pago (foto o PDF) y devuelve la venta actualizada. */
+export const subirSoporte = async (ventaId: string, archivo: File) =>
+  (await enviar<{ venta: Venta }>(`/api/ventas/${ventaId}/soportes`, archivo)).venta;

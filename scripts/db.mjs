@@ -357,6 +357,13 @@ const MIGRACIONES = {
   "2026-12-descontinuado": [
     sql`alter table productos add column if not exists descontinuado boolean not null default false`,
   ],
+  // En pesos; «total» ya lo trae restado.
+  "2026-12-descuento": [
+    sql`alter table ventas add column if not exists descuento bigint not null default 0 check (descuento >= 0)`,
+    sql`alter table ventas add column if not exists sin_iva boolean not null default false`,
+  ],
+  // Fotos o PDF con que pagó el cliente, en el almacenamiento privado.
+  "2026-12-soportes": [sql`alter table ventas add column if not exists soportes jsonb not null default '[]'`],
 };
 
 async function migrar() {

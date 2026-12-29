@@ -9,6 +9,14 @@ export interface EstadoE2E {
   staff: { usuario: string; clave: string };
 }
 
+/** Sin esto, correr las pruebas sin preparar una base aparte tocaría la de la tienda. */
+export function exigirBaseDePruebas() {
+  if (process.env.DATABASE_URL || process.env.E2E_BASE_REAL === "1") return;
+  throw new Error(
+    "Define DATABASE_URL con una base de pruebas, o E2E_BASE_REAL=1 para usar a propósito la de .env.local.",
+  );
+}
+
 /** Lee .env.local (DATABASE_URL, BLOB_READ_WRITE_TOKEN) si no vienen en el entorno. */
 export function cargarEntorno() {
   const archivo = join(__dirname, "../../.env.local");

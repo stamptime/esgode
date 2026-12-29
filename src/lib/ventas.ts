@@ -26,6 +26,7 @@ export const IVA = 19;
 export const MAX_LINEAS = 20;
 export const MAX_IMEIS = 40; // por línea
 export const MAX_GARANTIA = 60; // meses
+export const MAX_SOPORTES = 5; // comprobantes de pago por venta
 /** Todas las ventas las hace ELEX COMPANY SAS; no se elige en el formulario. */
 export const EMISOR: Acreedor = "elex";
 
@@ -95,11 +96,25 @@ export const documentoCliente = (c: Pick<ClienteVenta, "tipoDoc" | "documento">)
 
 export const valorLinea = (l: Pick<LineaVenta, "cantidad" | "precio">) => l.cantidad * l.precio;
 
-/** El total es la suma de los precios (con IVA incluido); la base y el IVA se separan de ahí. */
-export function totalesVenta(lineas: Pick<LineaVenta, "cantidad" | "precio">[], iva = IVA) {
-  const total = lineas.reduce((a, l) => a + valorLinea(l), 0);
+type Lineas = Pick<LineaVenta, "cantidad" | "precio">[];
+const sumaLineas = (lineas: Lineas) => lineas.reduce((a, l) => a + valorLinea(l), 0);
+
+/** El total es la suma de los precios (con IVA incluido) menos el descuento en pesos; la base y el IVA se separan de ahí. */
+export function totalesVenta(lineas: Lineas, descuento = 0, iva = IVA) {
+  const subtotal = sumaLineas(lineas);
+  const total = subtotal - descuento;
   const base = Math.round(total / (1 + iva / 100));
-  return { total, base, iva: total - base };
+  return { subtotal, descuento, total, base, iva: total - base };
+}
+
+/** El descuento escrito, en pesos. */
+export const descuentoEnPesos = (v: Pick<VentaNueva, "descuento" | "descuentoEn"> & { lineas: Lineas }) =>
+  v.descuentoEn === "porcentaje" ? Math.round((sumaLineas(v.lineas) * v.descuento) / 100) : v.descuento;
+
+/** "Descuento (10 %)", con un decimal si no es exacto. */
+export function nombreDescuento(t: { subtotal: number; descuento: number }) {
+  const pct = Math.round((t.descuento / t.subtotal) * 1000) / 10;
+  return pct ? `Descuento (${String(pct).replace(".", ",")} %)` : "Descuento";
 }
 
 export type EstadoVenta = "vendida" | "porfacturar" | "facturada" | "anulada";
@@ -139,7 +154,8 @@ export const resumenVenta = (v: Venta) =>
       `${l.cantidad} × ${l.descripcion}: ${cop(valorLinea(l))}`,
       ...(l.garantia ? [textoGarantia(l, v.creadoEn)] : []),
     ]),
-    `Total: ${cop(v.total)} (IVA incluido)`,
+    ...(v.descuento ? [`${nombreDescuento(totalesVenta(v.lineas, v.descuento))}: -${cop(v.descuento)}`] : []),
+    `Total: ${cop(v.total)}${v.sinIva ? "" : " (IVA incluido)"}`,
     ...(porCobrar(v) ? ["Pendiente de pago."] : []),
     "Gracias por tu compra.",
   ].join("\n");
@@ -186,6 +202,9 @@ export function erroresVenta(v: VentaNueva): Record<string, string> {
     if (l.garantia > MAX_GARANTIA) e[`garantia${i}`] = `Hasta ${MAX_GARANTIA} meses.`;
     if (!(l.precio >= 1)) e[`precio${i}`] = "Escribe el precio en pesos.";
   });
+  if (v.descuentoEn === "porcentaje" && v.descuento > 99) e.descuento = "Hasta 99 %.";
+  else if (v.descuento && sumaLineas(v.lineas) && descuentoEnPesos(v) >= sumaLineas(v.lineas))
+    e.descuento = "El descuento debe ser menor que el valor de la venta.";
   Object.assign(e, erroresCliente(v.cliente));
   if (!v.pago) e.pago = "Elige si el cliente ya pagó o queda pendiente.";
   if (v.electronica) {
@@ -240,6 +259,9 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
     })),
     medio: MEDIOS.find((m) => m.value === v?.medio)?.value ?? "efectivo",
     pago: PAGOS.find((p) => p.value === v?.pago)?.value ?? "",
+    descuento: entero(v?.descuento, 999_999_999),
+    descuentoEn: v?.descuentoEn === "porcentaje" ? "porcentaje" : "pesos",
+    sinIva: v?.sinIva === true,
     notas: texto(v?.notas, 300),
     electronica: v?.electronica === true,
   };

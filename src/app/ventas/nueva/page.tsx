@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
 import { BuscarVariante, Chips, LlevaIdentifica, Seriales } from "@/components/inventario/piezas";
+import { ElegirSoporte } from "@/components/ventas/PagoVenta";
+import { subirSoporte } from "@/lib/fotos";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
 import { cop } from "@/lib/formato";
 import { NOMBRE_IDENTIFICA, disponibles, nombreCompleto, verSerial } from "@/lib/inventario";
@@ -20,8 +22,10 @@ import {
   MEDIOS,
   PAGOS,
   claveDocumento,
+  descuentoEnPesos,
   erroresVenta,
   limpiarVenta,
+  nombreDescuento,
   totalesVenta,
   valorLinea,
 } from "@/lib/ventas";
@@ -48,6 +52,9 @@ const VACIA: VentaNueva = {
   lineas: [],
   medio: "efectivo",
   pago: "",
+  descuento: 0,
+  descuentoEn: "pesos",
+  sinIva: false,
   notas: "",
   electronica: false,
 };
@@ -98,6 +105,7 @@ function Formulario({
   const [d, setD] = useState<VentaNueva>(VACIA);
   const { variantes, mapa, error: sinCatalogo } = useVariantes("venta");
   const [intentado, setIntentado] = useState(false);
+  const [soporte, setSoporte] = useState<File | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState("");
 
@@ -157,7 +165,8 @@ function Formulario({
 
   const errores = erroresVenta(limpiarVenta(d));
   const error = (k: string) => (intentado ? errores[k] : undefined);
-  const totales = totalesVenta(d.lineas);
+  const totales = totalesVenta(d.lineas, descuentoEnPesos(d));
+  const conDescuento = totales.descuento > 0 && totales.total > 0;
   const lleno = d.lineas.length >= MAX_LINEAS;
 
   async function registrar() {
@@ -168,8 +177,15 @@ function Formulario({
     try {
       await pedir(crearVenta(id, d));
       if (d.lineas.some((l) => !l.productoId)) refrescar();
+      // La venta ya quedó: si la foto no sube, se agrega desde su pantalla.
+      const subida = soporte
+        ? await subirSoporte(id, soporte).then(
+            () => true,
+            () => false,
+          )
+        : true;
       registrada.current = true;
-      router.replace(`/ventas/${id}`);
+      router.replace(`/ventas/${id}${subida ? "" : "?foto=no"}`);
     } catch (e) {
       setFallo((e as Error).message);
       setOcupado(false);
@@ -189,8 +205,11 @@ function Formulario({
             </div>
           ) : null}
           <div className="flex items-baseline justify-between">
-            <span className="callout text-ink-secondary">Total, IVA incluido</span>
-            <span className="title-3">{cop(totales.total)}</span>
+            <span className="callout text-ink-secondary">
+              {d.sinIva ? "Total" : "Total, IVA incluido"}
+              {conDescuento ? ` · ahorra ${cop(totales.descuento)}` : ""}
+            </span>
+            <span className="title-3">{cop(Math.max(totales.total, 0))}</span>
           </div>
           <Button size="lg" pill disabled={ocupado} onClick={registrar}>
             {ocupado ? "Registrando…" : "Registrar venta"}
@@ -426,10 +445,45 @@ function Formulario({
       </section>
 
       <section className="flex flex-col gap-3">
+        <div className="es-caption-label">Descuento</div>
+        <div className="flex items-end gap-3">
+          <TextField
+            className="max-w-none min-w-0 flex-1"
+            label="Descuento a toda la venta"
+            placeholder="Opcional"
+            inputMode="numeric"
+            value={!d.descuento ? "" : d.descuentoEn === "pesos" ? cop(d.descuento) : String(d.descuento)}
+            onChange={(e) => {
+              const n = soloNumero(e.target.value);
+              cambiar({ descuento: d.descuentoEn === "pesos" ? n : Math.min(n, 999) });
+            }}
+          />
+          <SegmentedControl
+            label="Descuento en"
+            options={[
+              { value: "pesos", label: "$" },
+              { value: "porcentaje", label: "%" },
+            ]}
+            value={d.descuentoEn}
+            // Un valor en pesos no sirve como porcentaje, ni al revés.
+            onChange={(v) => {
+              if (v !== d.descuentoEn) cambiar({ descuentoEn: v as VentaNueva["descuentoEn"], descuento: 0 });
+            }}
+          />
+        </div>
+        {/* Se avisa al escribirlo, sin esperar a registrar. */}
+        {errores.descuento ? (
+          <div className="callout text-danger-text" role="alert">
+            {errores.descuento}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="flex flex-col gap-3">
         <div className="es-caption-label">Pago</div>
         <SegmentedControl
           className="max-w-full self-start overflow-x-auto"
-          label="Forma de pago"
+          label="Método de pago"
           options={MEDIOS}
           value={d.medio}
           onChange={(v) => cambiar({ medio: v as MedioPago })}
@@ -444,6 +498,27 @@ function Formulario({
           />
           {error("pago") ? <div className="callout text-danger-text">{error("pago")}</div> : null}
         </div>
+        <div className="flex flex-col gap-2">
+          <div className="callout text-ink-secondary">Comprobante de pago (opcional)</div>
+          {soporte ? (
+            <div className="flex items-center justify-between gap-3 rounded-md bg-surface-sunken px-3 py-1.5">
+              <span className="callout min-w-0 truncate" role="status">
+                {soporte.name}
+              </span>
+              <Button
+                variant="plain"
+                size="sm"
+                className="text-danger-text"
+                disabled={ocupado}
+                onClick={() => setSoporte(null)}
+              >
+                Quitar foto
+              </Button>
+            </div>
+          ) : (
+            <ElegirSoporte texto="Agregar foto del pago" onElegir={setSoporte} />
+          )}
+        </div>
         <TextField
           className="max-w-none"
           label="Observaciones"
@@ -451,16 +526,49 @@ function Formulario({
           value={d.notas}
           onChange={(e) => cambiar({ notas: e.target.value })}
         />
-        <div className="es-card flex flex-col px-4 py-1">
-          <div className="fila">
-            <span className="text-ink-secondary">Base sin IVA</span>
-            <span>{cop(totales.base)}</span>
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={d.sinIva}
+          className={d.sinIva ? "casilla casilla--on" : "casilla"}
+          onClick={() => cambiar({ sinIva: !d.sinIva })}
+        >
+          <Visto />
+          <span className="flex flex-col gap-0.5">
+            <span className="headline">No mostrar el IVA</span>
+            <span className="callout text-ink-secondary">
+              El comprobante lleva solo el total, sin base ni IVA. El precio no cambia.
+            </span>
+          </span>
+        </button>
+        {conDescuento || !d.sinIva ? (
+          <div className="es-card flex flex-col px-4 py-1" role="group" aria-label="Resumen">
+            {conDescuento ? (
+              <>
+                <div className="fila">
+                  <span className="text-ink-secondary">Subtotal</span>
+                  <span>{cop(totales.subtotal)}</span>
+                </div>
+                <div className="fila">
+                  <span className="text-ink-secondary">{nombreDescuento(totales)}</span>
+                  <span>-{cop(totales.descuento)}</span>
+                </div>
+              </>
+            ) : null}
+            {d.sinIva ? null : (
+              <>
+                <div className="fila">
+                  <span className="text-ink-secondary">Base sin IVA</span>
+                  <span>{cop(Math.max(totales.base, 0))}</span>
+                </div>
+                <div className="fila">
+                  <span className="text-ink-secondary">IVA {IVA} % incluido</span>
+                  <span>{cop(Math.max(totales.iva, 0))}</span>
+                </div>
+              </>
+            )}
           </div>
-          <div className="fila">
-            <span className="text-ink-secondary">IVA {IVA} % incluido</span>
-            <span>{cop(totales.iva)}</span>
-          </div>
-        </div>
+        ) : null}
       </section>
     </Marco>
   );

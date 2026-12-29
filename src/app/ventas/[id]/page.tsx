@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Aviso } from "@/components/contratos/Marco";
 import { Badge, Button, Icon } from "@/components/ui";
 import { Comprobante } from "@/components/ventas/Comprobante";
+import { PagoVenta } from "@/components/ventas/PagoVenta";
 import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { useRequerirRol } from "@/lib/store";
@@ -20,6 +21,7 @@ import type { Venta } from "@/lib/types";
 export default function VentaPage() {
   const usuario = useRequerirRol(VENTAS);
   const { id } = useParams<{ id: string }>();
+  const sinFoto = useSearchParams().get("foto") === "no";
   const [venta, setVenta] = useState<Venta | null>(null);
   const [error, setError] = useState("");
   const [ocupado, setOcupado] = useState(false);
@@ -122,6 +124,16 @@ export default function VentaPage() {
           <Button onClick={imprimir}>Imprimir o guardar PDF</Button>
         </div>
       </header>
+      <div className="no-imprimir mx-auto w-full max-w-[816px] px-4 pt-4">
+        <div className="es-card p-4">
+          {sinFoto && !venta.soportes.length ? (
+            <div className="callout mb-3 text-danger-text" role="alert">
+              La venta quedó registrada, pero la foto del pago no se subió. Agrégala aquí.
+            </div>
+          ) : null}
+          <PagoVenta venta={venta} onCambio={setVenta} />
+        </div>
+      </div>
       <div className="doc doc-paginas flex flex-col items-center px-4 py-6" style={{ zoom: escala }}>
         <Comprobante venta={venta} />
       </div>

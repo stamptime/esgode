@@ -5,6 +5,7 @@ import {
   DIRECCION,
   EMISORES,
   documentoCliente,
+  nombreDescuento,
   nombreMedio,
   numeroVenta,
   textoGarantia,
@@ -16,7 +17,7 @@ import type { Venta } from "@/lib/types";
 /** Comprobante de venta en hoja carta, con los estilos del documento de los contratos. */
 export function Comprobante({ venta: v }: { venta: Venta }) {
   const e = EMISORES[v.emisor];
-  const t = totalesVenta(v.lineas, v.iva);
+  const t = totalesVenta(v.lineas, v.descuento, v.iva);
   const c = v.cliente;
   const datos = [documentoCliente(c), c.cel, c.correo, c.dir].filter(Boolean).join(" · ");
   return (
@@ -82,10 +83,22 @@ export function Comprobante({ venta: v }: { venta: Venta }) {
       </table>
 
       <div className="doc-venta__totales">
-        <span>Base sin IVA</span>
-        <span className="num">{cop(t.base)}</span>
-        <span>IVA {String(v.iva).replace(".", ",")} % incluido</span>
-        <span className="num">{cop(t.iva)}</span>
+        {v.descuento ? (
+          <>
+            <span>Subtotal</span>
+            <span className="num">{cop(t.subtotal)}</span>
+            <span>{nombreDescuento(t)}</span>
+            <span className="num">-{cop(v.descuento)}</span>
+          </>
+        ) : null}
+        {v.sinIva ? null : (
+          <>
+            <span>Base sin IVA</span>
+            <span className="num">{cop(t.base)}</span>
+            <span>IVA {String(v.iva).replace(".", ",")} % incluido</span>
+            <span className="num">{cop(t.iva)}</span>
+          </>
+        )}
         <b>Total</b>
         <b className="num">{cop(v.total)}</b>
       </div>

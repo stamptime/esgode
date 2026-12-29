@@ -16,6 +16,7 @@ import {
   type DataColumn,
 } from "@/components/ui";
 import { cop, esHoy, fechaHora } from "@/lib/formato";
+import { PagoVenta } from "@/components/ventas/PagoVenta";
 import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { textoSeriales } from "@/lib/inventario";
 import { useSesion } from "@/lib/store";
@@ -25,11 +26,12 @@ import {
   ESTADOS_VENTA,
   documentoCliente,
   estadoVenta,
-  nombreMedio,
+  nombreDescuento,
   numeroVenta,
   porCobrar,
   sumaVentas,
   textoGarantia,
+  totalesVenta,
   valorLinea,
   type EstadoVenta,
 } from "@/lib/ventas";
@@ -247,6 +249,12 @@ function Detalle(props: {
             <span className="data whitespace-nowrap">{cop(valorLinea(l))}</span>
           </div>
         ))}
+        {v.descuento ? (
+          <div className="fila">
+            <span>{nombreDescuento(totalesVenta(v.lineas, v.descuento))}</span>
+            <span className="data whitespace-nowrap">-{cop(v.descuento)}</span>
+          </div>
+        ) : null}
         <div className="fila">
           <b>Total</b>
           <b className="data">{cop(v.total)}</b>
@@ -254,7 +262,6 @@ function Detalle(props: {
       </section>
 
       <section className="callout flex flex-col gap-1 text-ink-secondary">
-        <div>Pago: {nombreMedio(v.medio)}</div>
         {v.pagadoEn ? (
           <div>
             Marcada como pagada {fechaHora(v.pagadoEn)} por {v.pagadoPor}
@@ -270,6 +277,8 @@ function Detalle(props: {
         {v.facturaNumero ? <div>Factura electrónica: {v.facturaNumero}</div> : null}
         {v.anulada ? <div>Motivo de la anulación: {v.motivoAnulacion}</div> : null}
       </section>
+
+      <PagoVenta venta={v} onCambio={props.onCambio} />
 
       {props.admin && estadoVenta(v) === "porfacturar" ? (
         <section className="flex flex-col gap-3 rounded-md bg-surface-sunken p-3">

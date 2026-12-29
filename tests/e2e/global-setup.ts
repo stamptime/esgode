@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
 import { hashClave } from "../../src/server/clave";
-import { ARCHIVO_ESTADO, cargarEntorno, type EstadoE2E } from "./entorno";
+import { ARCHIVO_ESTADO, cargarEntorno, exigirBaseDePruebas, type EstadoE2E } from "./entorno";
 
 // Crea una cuenta de administración temporal (la contraseña real del admin no
 // se usa en pruebas). El staff es la cuenta demo.
 
 export default async function globalSetup() {
+  exigirBaseDePruebas();
   cargarEntorno();
   const sql = neon(process.env.DATABASE_URL!);
   const estado: EstadoE2E = {

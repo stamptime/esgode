@@ -3,7 +3,7 @@ import type { Foto, HuecoFoto } from "@/lib/types";
 import { CONTRATOS } from "@/lib/roles";
 import { usuarioCon } from "@/server/conSesion";
 import { sql } from "@/server/db";
-import { TIPOS_FOTO, borrarFotos, subirFoto } from "@/server/fotos";
+import { MAX_BYTES, TIPOS_FOTO, borrarFotos, subirFoto } from "@/server/fotos";
 import { leerContrato } from "@/server/registro";
 
 // Sube una foto del contrato. Las de cédula y equipo son parte del contenido
@@ -11,7 +11,6 @@ import { leerContrato } from "@/server/registro";
 // foto del original firmado en papel marca el contrato aprobado como firmado.
 
 const DEL_BORRADOR = ["cedulaFrente", "cedulaReverso", "frente", "reverso", "pantalla", "detalle"];
-const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_ENTREGAS = 12;
 
 const error = (status: number, mensaje: string) => Response.json({ ok: false, error: mensaje }, { status });

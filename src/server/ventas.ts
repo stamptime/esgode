@@ -2,11 +2,13 @@
 
 import { categoriasSql, cubrirMarcasSql, marcasSql, nuevosSql, productosSql } from "./catalogo";
 import { randomUUID } from "node:crypto";
-import type { Usuario, Variante, Venta, VentaNueva } from "@/lib/types";
+import type { MedioPago, Variante, Venta, VentaNueva } from "@/lib/types";
 import {
   EMISOR,
   IVA,
+  MEDIOS,
   claveDocumento,
+  descuentoEnPesos,
   erroresVenta,
   limpiarVenta,
   resolverCatalogo,
@@ -17,6 +19,8 @@ import { salidasDeVenta } from "@/lib/inventario";
 import { ADMIN, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
+import { borrarFotos } from "./fotos";
+import { COLUMNAS, aVenta, leerVenta } from "./registroVentas";
 import { devolucionSql, leerVariantes, salidaSql } from "./existencias";
 
 // Acciones de ventas. El staff y los asesores venden y descargan el comprobante; marcar la
@@ -25,29 +29,8 @@ import { devolucionSql, leerVariantes, salidaSql } from "./existencias";
 export type RespuestaVenta = { ok: true; venta: Venta } | { ok: false; error: string; sinSesion?: boolean };
 export type RespuestaVentas = { ok: true; ventas: Venta[] } | { ok: false; error: string; sinSesion?: boolean };
 
-// Lista fija de columnas (sin datos del usuario).
-const COLUMNAS = sql.unsafe(`
-  id, emisor, anio, numero, cliente, lineas, medio, notas, iva::float8 as iva, total::float8 as total, electronica,
-  factura_numero as "facturaNumero", anulada, motivo_anulacion as "motivoAnulacion",
-  pago, pagado_en as "pagadoEn", pagado_por as "pagadoPor", creado_en as "creadoEn", creado_por as "creadoPor"`);
-
-const aVenta = (f: Record<string, unknown>) =>
-  ({
-    ...f,
-    creadoEn: new Date(f.creadoEn as string | Date).toISOString(),
-    pagadoEn: f.pagadoEn ? new Date(f.pagadoEn as string | Date).toISOString() : null,
-  }) as Venta;
-
-/** La venta, si el usuario puede verla: asesores y ejecutivos solo ven las que registraron. */
-async function leer(id: string, u: Usuario): Promise<Venta> {
-  const filas = await sql`select ${COLUMNAS} from ventas
-    where id = ${String(id)} and (${!SOLO_SUYAS.includes(u.rol)}::boolean or creado_por_id = ${u.id})`;
-  if (!filas[0]) throw new Invalido("Esa venta no existe. Vuelve al registro.");
-  return aVenta(filas[0]);
-}
-
 export async function obtenerVenta(id: string): Promise<RespuestaVenta> {
-  return conSesion(VENTAS, async (u) => ({ venta: await leer(id, u) }));
+  return conSesion(VENTAS, async (u) => ({ venta: await leerVenta(id, u) }));
 }
 
 /** Administración y coordinación ven todo el registro; asesores y ejecutivos, todas las suyas; el staff, las del equipo de las últimas dos semanas. */
@@ -80,7 +63,7 @@ export async function sincronizarVentas(
 /** Quien vende puede marcar como pagada una venta que ve; devolverla a pendiente es de administración y coordinación. */
 export async function marcarPago(id: string, pagada: boolean): Promise<RespuestaVenta> {
   return conSesion(VENTAS, async (u) => {
-    const venta = await leer(id, u);
+    const venta = await leerVenta(id, u);
     if (venta.anulada) throw new Invalido("Esta venta está anulada; su pago no se puede cambiar.");
     if (pagada !== true && !SUPERVISION.includes(u.rol))
       throw new Invalido("Solo administración o coordinación puede devolverla a pendiente.");
@@ -90,7 +73,37 @@ export async function marcarPago(id: string, pagada: boolean): Promise<Respuesta
     else
       await sql`update ventas set pago = 'pendiente', pagado_en = null, pagado_por = null, cambios = cambios + 1
         where id = ${venta.id} and pago = 'pagada' and not anulada`;
-    return { venta: await leer(id, u) };
+    return { venta: await leerVenta(id, u) };
+  });
+}
+
+/** Con qué pagó el cliente. Mientras está pendiente lo cambia quien la ve; ya pagada, administración o coordinación. */
+export async function cambiarMedio(id: string, medio: MedioPago): Promise<RespuestaVenta> {
+  return conSesion(VENTAS, async (u) => {
+    if (!MEDIOS.some((m) => m.value === medio)) throw new Invalido("Elige el método de pago.");
+    const venta = await leerVenta(id, u);
+    if (venta.anulada) throw new Invalido("Esta venta está anulada; su pago no se puede cambiar.");
+    const supervisa = SUPERVISION.includes(u.rol);
+    const filas = await sql`update ventas set medio = ${medio}, cambios = cambios + 1
+      where id = ${venta.id} and not anulada and (${supervisa}::boolean or pago = 'pendiente') returning id`;
+    if (!filas.length)
+      throw new Invalido("Esta venta ya está pagada: el método lo corrige administración o coordinación.");
+    return { venta: await leerVenta(id, u) };
+  });
+}
+
+/** Quita un comprobante de pago que se subió por error. */
+export async function quitarSoporte(id: string, archivo: string): Promise<RespuestaVenta> {
+  return conSesion(SUPERVISION, async (u) => {
+    const venta = await leerVenta(id, u);
+    if (venta.anulada) throw new Invalido("Esta venta está anulada; su pago no se puede cambiar.");
+    if (venta.soportes.some((s) => s.archivo === archivo)) {
+      await sql`update ventas set cambios = cambios + 1, soportes = coalesce((select jsonb_agg(s order by n)
+          from jsonb_array_elements(soportes) with ordinality as x(s, n) where s->>'archivo' <> ${archivo}), '[]')
+        where id = ${venta.id}`;
+      await borrarFotos(venta.id, [archivo], "ventas");
+    }
+    return { venta: await leerVenta(id, u) };
   });
 }
 
@@ -102,8 +115,8 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
     const [error] = Object.values(erroresVenta(v));
     if (error) throw new Invalido(error);
     // Reintento de una venta que sí quedó registrada: se devuelve esa, sin tocar el catálogo.
-    if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leer(id, u) };
-    const { total } = totalesVenta(v.lineas);
+    if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leerVenta(id, u) };
+    const { total, descuento } = totalesVenta(v.lineas, descuentoEnPesos(v));
     const { nacimiento, ...cliente } = v.cliente; // la fecha queda solo en la base de clientes
     const clave = claveDocumento(cliente.documento);
     const [categorias, marcas, productos] = await sql.transaction([categoriasSql(), marcasSql(), productosSql()], {
@@ -151,11 +164,11 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
           ...(nuevos.productos.length ? [cubrirMarcasSql()] : []),
           ...creadas.map((x) => sql`insert into variantes (id, producto_id) values (${x.id}, ${x.productoId})`),
           sql`
-          insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id,
+          insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, sin_iva, descuento, total, electronica, creado_por, creado_por_id,
             pago, pagado_en, pagado_por)
           select ${id}, ${EMISOR}, a.anio,
             (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
-            ${JSON.stringify(cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
+            ${JSON.stringify(cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${v.sinIva}, ${descuento}, ${total},
             ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id},
             ${v.pago}, ${v.pago === "pagada" ? new Date().toISOString() : null}::timestamptz, ${v.pago === "pagada" ? u.nombre : null}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
@@ -183,7 +196,7 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
         if ((e as { code?: string }).code !== "23505" || intento >= 4) throw e;
       }
     }
-    return { venta: await leer(id, u) };
+    return { venta: await leerVenta(id, u) };
   });
 }
 
@@ -197,7 +210,7 @@ export async function marcarFacturada(id: string, numero: string): Promise<Respu
     const filas = await sql`update ventas set electronica = 'emitida', factura_numero = ${n}, cambios = cambios + 1
       where id = ${String(id)} and electronica = 'pendiente' and not anulada returning id`;
     if (!filas.length) throw new Invalido("Esta venta no tiene una factura electrónica pendiente.");
-    return { venta: await leer(id, u) };
+    return { venta: await leerVenta(id, u) };
   });
 }
 
@@ -215,6 +228,6 @@ export async function anularVenta(id: string, motivo: string): Promise<Respuesta
       ...devolucionSql(String(id), u),
     ]);
     if (!filas.length) throw new Invalido("Esta venta ya está anulada.");
-    return { venta: await leer(id, u) };
+    return { venta: await leerVenta(id, u) };
   });
 }

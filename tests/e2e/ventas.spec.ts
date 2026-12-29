@@ -3,6 +3,15 @@ import { entrar, nombrePrueba } from "./ayudas";
 
 // Ventas: el staff registra con factura electrónica; administración la marca emitida y anula.
 
+const FOTO = {
+  name: "pago.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
+
 test("venta con factura electrónica, de la caja al registro", async ({ browser }) => {
   const nombre = nombrePrueba("Venta Laura");
   const producto = nombrePrueba("Cargador");
@@ -51,6 +60,51 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await expect(staff.getByRole("button", { name: /^Cargador/ })).toContainText("$ 59.500");
   await staff.getByRole("button", { name: /^Cargador/ }).click();
   await expect(staff.getByLabel("Garantía en meses")).toHaveValue("6");
+
+  // Con descuento: en pesos no puede superar la venta; en % se calcula solo y sale en el comprobante.
+  const descuento = staff.getByLabel("Descuento a toda la venta");
+  await descuento.fill("59500");
+  await expect(staff.getByText("El descuento debe ser menor que el valor de la venta.")).toBeVisible();
+  await staff.getByRole("radio", { name: "%" }).click();
+  await expect(descuento).toHaveValue("");
+  await descuento.fill("10");
+  await expect(staff.getByRole("group", { name: "Resumen" })).toContainText("Descuento (10 %)-$ 5.950");
+  await staff.getByLabel("Nombre o razón social").fill(nombrePrueba("Venta Descuento"));
+  await staff.getByRole("radio", { name: "Ya pagó" }).click();
+  await staff.getByRole("radio", { name: "Transferencia" }).click();
+  await staff.getByRole("button", { name: "Agregar foto del pago" }).setInputFiles(FOTO);
+  await expect(staff.getByText("pago.png")).toBeVisible();
+  await registrar.click();
+  await staff.waitForURL(/\/ventas\/[0-9a-f-]{36}$/);
+  const pago = staff.getByRole("region", { name: "Pago de la venta" });
+  await expect(pago.getByRole("listitem")).toHaveCount(1);
+  await expect(pago.getByText("Transferencia")).toBeVisible();
+  await expect(pago.getByRole("radio")).toHaveCount(0); // ya pagada: el método lo corrige administración
+  const archivo = (await pago.getByRole("link", { name: "Ver comprobante de pago 1" }).getAttribute("href"))!;
+  const foto = await staff.request.get(archivo);
+  expect([foto.status(), foto.headers()["content-type"]]).toEqual([200, "image/jpeg"]);
+  const nadie = await browser.newContext();
+  expect((await nadie.request.get(archivo)).status()).toBe(401);
+  await nadie.close();
+  const conDescuento = staff.getByRole("article", { name: /Comprobante de venta ELEX-/ });
+  for (const t of ["Subtotal$ 59.500", "Descuento (10 %)-$ 5.950", "Base sin IVA$ 45.000", "Total$ 53.550"])
+    await expect(conDescuento).toContainText(t);
+
+  // Con la casilla, el IVA no aparece en ningún lado y el total es el mismo.
+  await staff.getByRole("link", { name: "Volver a ventas" }).click();
+  await staff.getByRole("link", { name: "Nueva venta" }).click();
+  await staff.getByLabel("Agregar producto").fill(producto);
+  await staff.getByRole("button", { name: /^Cargador/ }).click();
+  await staff.getByRole("checkbox", { name: /No mostrar el IVA/ }).click();
+  await expect(staff.getByRole("group", { name: "Resumen" })).toHaveCount(0);
+  await staff.getByLabel("Nombre o razón social").fill(nombrePrueba("Venta Sin impuesto"));
+  await staff.getByRole("radio", { name: "Ya pagó" }).click();
+  await registrar.click();
+  await staff.waitForURL(/\/ventas\/[0-9a-f-]{36}$/);
+  const sinIva = staff.getByRole("article", { name: /Comprobante de venta ELEX-/ });
+  await expect(sinIva).toContainText("Total$ 59.500");
+  await expect(sinIva).not.toContainText("IVA");
+  await expect(staff.getByRole("link", { name: /WhatsApp/ })).not.toHaveAttribute("href", /IVA/);
   await staff.context().close();
 
   const admin = await entrar(browser, "admin");
@@ -64,7 +118,20 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await expect(admin.getByText("Garantía: 12 meses")).toBeVisible();
 
   await admin.goto("/admin/ventas");
-  await admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI").fill("351234567890124");
+  const buscador = admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI");
+  await buscador.fill("Venta Descuento");
+  await expect(admin.getByRole("row", { name: /Venta Descuento/ })).toContainText("$ 53.550");
+  await admin.getByRole("row", { name: /Venta Descuento/ }).click();
+  const suPago = admin.getByRole("region", { name: "Pago de la venta" });
+  await suPago.getByRole("radio", { name: "Tarjeta" }).click();
+  await expect(suPago.getByRole("radio", { name: "Tarjeta" })).toBeChecked();
+  await suPago
+    .getByRole("button", { name: "Agregar otro" })
+    .setInputFiles({ ...FOTO, name: "pago.pdf", mimeType: "application/pdf" });
+  await expect(suPago.getByText("PDF", { exact: true })).toBeVisible();
+  await suPago.getByRole("button", { name: "Quitar" }).first().click();
+  await expect(suPago.getByRole("listitem")).toHaveCount(1);
+  await buscador.fill("351234567890124");
   await admin.getByRole("row", { name: new RegExp("Venta Laura") }).click();
   const detalle = admin.getByRole("complementary", { name: "Detalle de la venta" });
   await detalle.getByLabel("Número de la factura electrónica").fill("FE-100");

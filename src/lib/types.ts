@@ -339,12 +339,15 @@ export interface VentaNueva {
   lineas: LineaNueva[];
   medio: MedioPago;
   pago: EstadoPago | ""; // "" mientras no se elige
+  descuento: number; // sobre toda la venta, en pesos o en %
+  descuentoEn: "pesos" | "porcentaje";
+  sinIva: boolean; // el comprobante no menciona el IVA; el total no cambia
   notas: string;
   electronica: boolean; // el cliente pidió factura electrónica
 }
 
 /** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
-export interface Venta extends Omit<VentaNueva, "cliente" | "electronica" | "lineas" | "pago"> {
+export interface Venta extends Omit<VentaNueva, "cliente" | "electronica" | "lineas" | "pago" | "descuentoEn"> {
   cliente: ClienteVenta;
   pago: EstadoPago;
   pagadoEn: string | null;
@@ -355,7 +358,9 @@ export interface Venta extends Omit<VentaNueva, "cliente" | "electronica" | "lin
   anio: number;
   numero: number; // consecutivo por emisor y año
   iva: number; // tarifa en %, incluida en los precios
-  total: number;
+  descuento: number; // en pesos
+  total: number; // con el descuento ya restado
+  soportes: Foto[]; // con qué pagó el cliente: foto o PDF
   electronica: "no" | "pendiente" | "emitida";
   facturaNumero: string | null; // el de la factura electrónica, cuando se emite en el proveedor
   anulada: boolean;
