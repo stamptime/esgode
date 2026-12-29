@@ -5,7 +5,11 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   async redirects() {
-    return [{ source: "/admin", destination: "/admin/dashboard", permanent: false }];
+    return [
+      { source: "/admin", destination: "/admin/dashboard", permanent: false },
+      // Categorías, marcas y productos se organizan ahora en el inventario.
+      { source: "/admin/:catalogo(categorias|marcas|productos)", destination: "/inventario", permanent: false },
+    ];
   },
   turbopack: {
     rules: {

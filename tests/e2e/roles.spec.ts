@@ -89,10 +89,18 @@ test("ejecutivo y coordinador hacen solo lo que su rol permite", async ({ browse
   await coordina.getByPlaceholder("Buscar nombre, documento o celular").fill("1118999001");
   await expect(coordina.getByLabel("Número de documento")).toBeDisabled();
   await expect(coordina.getByRole("button", { name: /Nuevo cliente|Guardar cliente|Eliminar cliente/ })).toHaveCount(0);
-  for (const ruta of ["/admin/usuarios", "/admin/tasas", "/admin/productos", "/contratos", "/calculadora"]) {
+  for (const ruta of ["/admin/usuarios", "/admin/tasas", "/contratos", "/calculadora"]) {
     await coordina.goto(ruta);
     await coordina.waitForURL(/\/admin\/dashboard$/);
   }
+
+  // En el inventario busca y mira, pero no reorganiza.
+  await coordina.goto("/admin/productos");
+  await coordina.waitForURL(/\/inventario$/);
+  await expect(coordina.getByRole("heading", { name: "Inventario" })).toBeVisible();
+  await expect(coordina.locator("[data-fila]").first()).toHaveAttribute("draggable", "false");
+  await expect(coordina.getByRole("button", { name: /^Nueva categoría/ })).toHaveCount(0);
+  await expect(coordina.getByText("Costo de lo que hay")).toHaveCount(0);
 
   // La anulación que pide administración, repetida como coordinador, se rechaza.
   const admin = await entrar(browser, "admin");

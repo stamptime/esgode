@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Button, Icon, cx, type IconName } from "@/components/ui";
 import { ancestros, enArbol } from "@/lib/categorias";
 import type { Categoria } from "@/lib/types";
 
-// Piezas del explorador de categorías, que funciona como el Finder en vista de columnas.
+// Piezas del explorador del inventario, que funciona como el Finder en vista de columnas.
 
 /** Nombre que se escribe en su sitio: Enter o tocar afuera guarda, Escape cancela. */
 export function NombreEnLinea(props: {
   label: string;
+  icono: IconName;
+  /** Id de un <datalist> con sugerencias. */
+  list?: string;
   inicial: string;
   ayuda?: string;
   onGuardar: (nombre: string) => void;
@@ -25,9 +28,10 @@ export function NombreEnLinea(props: {
   return (
     <div className="flex flex-col gap-1 px-2 py-1">
       <div className="flex items-center gap-2">
-        <Icon name="folder" size="lg" className="flex-none text-accent" />
+        <Icon name={props.icono} size="lg" className="flex-none text-accent" />
         <input
           autoFocus
+          list={props.list}
           aria-label={props.label}
           placeholder="Nombre"
           autoComplete="off"
@@ -44,6 +48,80 @@ export function NombreEnLinea(props: {
         />
       </div>
       {props.ayuda ? <div className="footnote text-ink-secondary">{props.ayuda}</div> : null}
+    </div>
+  );
+}
+
+/** Clic derecho, o la tecla de menú, que no trae posición: ahí se abre junto al elemento. */
+export const abrirMenu = (onMenu: (x: number, y: number) => void) => (e: MouseEvent<HTMLElement>) => {
+  e.preventDefault();
+  e.stopPropagation();
+  const r = e.currentTarget.getBoundingClientRect();
+  if (e.clientX || e.clientY) onMenu(e.clientX, e.clientY);
+  else onMenu(r.left + 24, r.top + 24);
+};
+
+export type OpcionMenu = { texto: string; icono?: IconName; peligro?: boolean; onClick: () => void } | "-";
+
+/** Menú contextual. Se cierra al elegir, al tocar afuera o con Escape. */
+export function Menu(props: { x: number; y: number; opciones: OpcionMenu[]; onCerrar: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // Nunca se sale de la pantalla.
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    m.style.left = `${Math.max(8, Math.min(props.x, window.innerWidth - m.offsetWidth - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(props.y, window.innerHeight - m.offsetHeight - 8))}px`;
+    m.querySelector("button")?.focus();
+  }, [props.x, props.y]);
+  return (
+    <div
+      className="fixed inset-0 z-30"
+      onClick={props.onCerrar}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        props.onCerrar();
+      }}
+    >
+      <div
+        ref={ref}
+        role="menu"
+        aria-label="Acciones"
+        className="fixed min-w-56 rounded-lg border border-hairline bg-surface-raised p-1.5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape" || e.key === "Tab") return props.onCerrar();
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          e.preventDefault();
+          const lista = [...e.currentTarget.querySelectorAll("button")];
+          const i = lista.indexOf(document.activeElement as HTMLButtonElement);
+          lista[(i + (e.key === "ArrowDown" ? 1 : -1) + lista.length) % lista.length]?.focus();
+        }}
+      >
+        {props.opciones.map((o, i) =>
+          o === "-" ? (
+            <div key={i} role="separator" className="mx-2 my-1.5 border-t border-hairline" />
+          ) : (
+            <button
+              key={i}
+              type="button"
+              role="menuitem"
+              className={cx(
+                "flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 text-left hover:bg-surface-hover focus:bg-surface-hover focus:outline-none lg:min-h-8",
+                o.peligro ? "text-danger-text" : "text-ink",
+              )}
+              onClick={() => {
+                props.onCerrar();
+                o.onClick();
+              }}
+            >
+              {o.icono ? <Icon name={o.icono} className="flex-none" /> : null}
+              {o.texto}
+            </button>
+          ),
+        )}
+      </div>
     </div>
   );
 }
@@ -75,7 +153,7 @@ export function useSoltar(acepta: boolean, onSoltar: (copiar: boolean) => void) 
 export function FilaExplorador(props: {
   icono: IconName;
   nombre: string;
-  detalle?: string;
+  detalle?: ReactNode;
   /** "activa": lo último elegido; "ruta": está abierta y contiene lo elegido. */
   estado: "activa" | "ruta" | "";
   abre?: boolean;
@@ -86,6 +164,9 @@ export function FilaExplorador(props: {
   onFin: () => void;
   onElegir: () => void;
   onRenombrar?: () => void;
+  onMenu: (x: number, y: number) => void;
+  /** Solo administración reorganiza. */
+  arrastrable: boolean;
 }) {
   const { encima, eventos } = useSoltar(props.acepta, props.onSoltar);
   const activa = props.estado === "activa";
@@ -93,7 +174,7 @@ export function FilaExplorador(props: {
     <button
       type="button"
       data-fila
-      draggable
+      draggable={props.arrastrable}
       aria-current={props.estado ? "true" : undefined}
       className={cx(
         "flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left focus-visible:outline-2 focus-visible:outline-accent lg:min-h-8",
@@ -105,6 +186,7 @@ export function FilaExplorador(props: {
         e.stopPropagation();
         props.onElegir();
       }}
+      onContextMenu={abrirMenu(props.onMenu)}
       onDoubleClick={props.onRenombrar}
       onDragStart={(e) => {
         e.dataTransfer.setData("text/plain", props.nombre);
@@ -117,7 +199,7 @@ export function FilaExplorador(props: {
       <Icon
         name={props.icono}
         size="lg"
-        className={cx("flex-none", !activa && (props.icono === "folder" ? "text-accent" : "text-ink-tertiary"))}
+        className={cx("flex-none", !activa && (props.icono === "box" ? "text-ink-tertiary" : "text-accent"))}
       />
       <span className="min-w-0 flex-1 truncate">{props.nombre}</span>
       {props.detalle ? (
@@ -184,7 +266,7 @@ export function ElegirDestino(props: {
     <dialog ref={ref} className="es-sheet" onClose={props.onCerrar}>
       <h2 className="title-3 m-0">{props.titulo}</h2>
       <ul className="m-0 mt-4 max-h-[50dvh] list-none overflow-y-auto p-0">
-        {props.conPrincipal ? opcion(null, "Categorías (dejarla como principal)", 0) : null}
+        {props.conPrincipal ? opcion(null, "Inventario (dejarla como principal)", 0) : null}
         {enArbol(props.categorias).map((c) =>
           opcion(c.id, c.nombre, ancestros(props.categorias, c.id).length - (props.conPrincipal ? 0 : 1)),
         )}
@@ -193,5 +275,59 @@ export function ElegirDestino(props: {
         Cancelar
       </Button>
     </dialog>
+  );
+}
+
+/** Una carpeta abierta: su contenido y, abajo, cómo agregarle algo. */
+export function Columna(props: {
+  nombre: string;
+  className: string;
+  acepta: boolean;
+  nueva: ReactNode;
+  /** Mensaje cuando no hay nada adentro. */
+  vacia: string;
+  agregar: string;
+  children: ReactNode;
+  onSoltar: (copiar: boolean) => void;
+  onFondo: () => void;
+  onMenu: (x: number, y: number) => void;
+  onAgregar: (x: number, y: number) => void;
+}) {
+  const { encima, eventos } = useSoltar(props.acepta, props.onSoltar);
+  return (
+    <div
+      data-columna
+      role="group"
+      aria-label={props.nombre}
+      className={cx(
+        "w-full flex-none flex-col border-hairline lg:w-[260px] lg:border-r",
+        encima && "bg-surface-selected",
+        props.className,
+      )}
+      onContextMenu={abrirMenu(props.onMenu)}
+      {...eventos}
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5" onClick={props.onFondo}>
+        {props.children}
+        {props.nueva ? <div onClick={(e) => e.stopPropagation()}>{props.nueva}</div> : null}
+        {props.vacia && !props.nueva ? (
+          <div className="callout px-3 py-8 text-center text-ink-secondary">{props.vacia}</div>
+        ) : null}
+      </div>
+      {props.agregar ? (
+        <button
+          type="button"
+          className="flex min-h-11 cursor-pointer items-center gap-2 border-t border-hairline px-3.5 text-left text-accent-text hover:bg-surface-hover lg:min-h-9"
+          aria-label={`${props.agregar} en ${props.nombre}`}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            props.onAgregar(r.left + 8, r.top - 150);
+          }}
+        >
+          <Icon name="plus" />
+          <span className="callout">{props.agregar}</span>
+        </button>
+      ) : null}
+    </div>
   );
 }

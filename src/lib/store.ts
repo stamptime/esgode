@@ -145,8 +145,9 @@ export const actualizarCategoria = (id: string, nombre: string, padreId: string 
   escribir(servidor.actualizarCategoria(id, nombre, padreId));
 export const eliminarCategoria = (id: string) => escribir(servidor.eliminarCategoria(id));
 
-export const crearMarca = (categoriaIds: string[], nombre: string) =>
-  escribir(servidor.crearMarca(categoriaIds, nombre));
+export const agregarMarcas = (nombres: string[], categoriaId: string) =>
+  escribir(servidor.agregarMarcas(nombres, categoriaId));
+export const moverMarca = (id: string, desde: string, hacia: string) => escribir(servidor.moverMarca(id, desde, hacia));
 export const actualizarMarca = (id: string, nombre: string, categoriaIds: string[]) =>
   escribir(servidor.actualizarMarca(id, nombre, categoriaIds));
 export const eliminarMarca = (id: string) => escribir(servidor.eliminarMarca(id));

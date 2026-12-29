@@ -55,11 +55,13 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
 
   const admin = await entrar(browser, "admin");
   // Administración cambia la garantía del producto en el catálogo.
-  await admin.goto("/admin/productos");
-  await admin.getByPlaceholder("Buscar producto o marca").fill(producto);
+  await admin.goto("/inventario");
+  await admin.getByPlaceholder("Buscar producto, marca, categoría o IMEI").fill(producto);
+  await admin.locator("[data-fila]", { hasText: producto }).click();
+  await admin.getByRole("button", { name: "Editar datos" }).click();
   await admin.getByRole("textbox", { name: "Garantía en meses" }).fill("12");
-  await admin.getByRole("button", { name: "Guardar producto" }).click();
-  await expect(admin.getByRole("row", { name: /Cargador/ })).toContainText("12 meses");
+  await admin.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expect(admin.getByText("Garantía: 12 meses")).toBeVisible();
 
   await admin.goto("/admin/ventas");
   await admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI").fill("351234567890124");

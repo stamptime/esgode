@@ -3,7 +3,7 @@
 import { ElegirCategoria, OtrasCategorias } from "@/components/ElegirCategoria";
 import { ancestros, rutaDe } from "@/lib/categorias";
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Marco, Opcion } from "@/components/contratos/Marco";
 import {
   BuscarVariante,
@@ -15,7 +15,8 @@ import {
   soloNumero,
 } from "@/components/inventario/piezas";
 import { Button, TextField } from "@/components/ui";
-import { cop } from "@/lib/formato";
+import { categoriaEquipoDe } from "@/lib/contratos";
+import { cop, nombreDe } from "@/lib/formato";
 import {
   ATRIBUTOS,
   MAX_VARIANTES,
@@ -42,24 +43,41 @@ const OTRA = "__otra__";
 export default function NuevoProductoPage() {
   const usuario = useRequerirRol(INVENTARIO);
   const { vuelta, terminar } = useVuelta();
-  return usuario ? <Formulario key={vuelta} onCreado={terminar} /> : null;
+  // Desde el explorador llega con la carpeta donde se agregó.
+  const donde = useSearchParams();
+  const [categoria, marca] = [donde.get("categoria") ?? "", donde.get("marca") ?? ""];
+  const { listo } = useStore();
+  return usuario && listo ? (
+    <Formulario key={`${vuelta}-${categoria}-${marca}`} categoriaId={categoria} marcaId={marca} onCreado={terminar} />
+  ) : null;
 }
 
-function Formulario({ onCreado }: { onCreado: () => void }) {
+function Formulario({
+  categoriaId,
+  marcaId,
+  onCreado,
+}: {
+  categoriaId: string;
+  marcaId: string;
+  onCreado: () => void;
+}) {
   const router = useRouter();
   const { categorias, marcas } = useStore();
   const { variantes, mapa } = useVariantes("inventario");
   const [tipo, setTipo] = useState<TipoProducto>("producto");
   const [nombre, setNombre] = useState("");
-  const [categoria, setCategoria] = useState("");
+  // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
+  const conImei = (id: string) =>
+    ["celular", "tablet"].includes(categoriaEquipoDe(ancestros(categorias, id).map((c) => c.nombre)));
+  const [categoria, setCategoria] = useState(categorias.some((c) => c.id === categoriaId) ? categoriaId : "");
   const [tambienEn, setTambienEn] = useState<string[]>([]);
   const [otra, setOtra] = useState("");
-  const [marca, setMarca] = useState("");
+  const [marca, setMarca] = useState(nombreDe(marcas, marcaId));
   const [precio, setPrecio] = useState(0);
   const [costo, setCosto] = useState(0);
   const [garantia, setGarantia] = useState(0);
   const [minimo, setMinimo] = useState(1);
-  const [identifica, setIdentifica] = useState<Identifica>("");
+  const [identifica, setIdentifica] = useState<Identifica>(conImei(categoriaId) ? "imei" : "");
   const [elegidos, setElegidos] = useState<Record<string, string[]>>({});
   const [filas, setFilas] = useState<Record<string, Fila>>({});
   const [componentes, setComponentes] = useState<{ varianteId: string; cantidad: number }[]>([]);
@@ -152,8 +170,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
           valor={categoria}
           onElegir={(v) => {
             setCategoria(v);
-            // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
-            if (ancestros(categorias, v).some((c) => ["cel", "tab"].includes(c.id))) setIdentifica((x) => x || "imei");
+            if (conImei(v)) setIdentifica((x) => x || "imei");
           }}
         />
         {categoria === OTRA ? (

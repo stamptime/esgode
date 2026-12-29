@@ -201,7 +201,7 @@ function categoriasElegidas(lista: Categoria[], ids: string[]): string[] {
 async function marcaValida(nombre: string, categoriaIds: string[], id = "") {
   const limpio = nombreValido(nombre);
   if ((await sql`select 1 from marcas where lower(nombre) = lower(${limpio}) and id <> ${id}`).length)
-    throw new Invalido(`La marca «${limpio}» ya existe: ábrela y agrégale la categoría.`);
+    throw new Invalido(`La marca «${limpio}» ya existe; escribe otro nombre.`);
   const lista = await leerCategorias();
   return { limpio, lista, ids: categoriasElegidas(lista, categoriaIds) };
 }
@@ -209,12 +209,47 @@ async function marcaValida(nombre: string, categoriaIds: string[], id = "") {
 const enlazarMarca = (id: string, categoriaIds: string[]) => sql`insert into marca_categorias (marca_id, categoria_id)
   select ${id}, unnest(${categoriaIds}::text[]) on conflict do nothing`;
 
-export async function crearMarca(categoriaIds: string[], nombre: string) {
+/** Agrega marcas a una categoría. Las que ya existen en otra solo se ponen también aquí. */
+export async function agregarMarcas(nombres: string[], categoriaId: string) {
   return comoAdmin(async () => {
-    const { limpio, ids } = await marcaValida(nombre, categoriaIds);
-    const id = randomUUID();
-    await sql.transaction([sql`insert into marcas (id, nombre) values (${id}, ${limpio})`, enlazarMarca(id, ids)]);
-    return id;
+    const [categoria] = categoriasElegidas(await leerCategorias(), [categoriaId]);
+    if (!Array.isArray(nombres) || !nombres.length || nombres.length > 30)
+      throw new Invalido("Escribe entre 1 y 30 marcas.");
+    const limpios = [...new Map(nombres.map((n) => [nombreValido(n).toLowerCase(), nombreValido(n)])).values()];
+    await sql.transaction(
+      limpios.flatMap((nombre) => [
+        sql`insert into marcas (id, nombre) select ${randomUUID()}, ${nombre}
+          where not exists (select 1 from marcas where lower(nombre) = lower(${nombre}))`,
+        sql`insert into marca_categorias (marca_id, categoria_id)
+          select id, ${categoria} from marcas where lower(nombre) = lower(${nombre}) on conflict do nothing`,
+      ]),
+    );
+  });
+}
+
+/** Pasa una marca a otra categoría con los productos y las tasas que tiene directamente en la primera. */
+export async function moverMarca(id: string, desde: string, hacia: string) {
+  return comoAdmin(async () => {
+    const [origen, destino] = categoriasElegidas(await leerCategorias(), [desde, hacia]);
+    if (!destino) throw new Invalido("La marca ya está en esa categoría.");
+    const [choque] = await sql`select 1 from tasas a join tasas b
+      on b.marca_id = a.marca_id and b.financiera_id = a.financiera_id and b.categoria_id = ${destino}
+      where a.marca_id = ${id} and a.categoria_id = ${origen} limit 1`;
+    if (choque)
+      throw new Invalido("La marca ya tiene tasas de la misma financiera en las dos categorías. Elimina antes una.");
+    await sql.transaction([
+      sql`update tasas set categoria_id = ${destino} where marca_id = ${id} and categoria_id = ${origen}`,
+      sql`insert into producto_categorias (producto_id, categoria_id)
+        select x.producto_id, ${destino} from producto_categorias x join productos p on p.id = x.producto_id
+        where p.marca_id = ${id} and x.categoria_id = ${origen} on conflict do nothing`,
+      sql`delete from producto_categorias x using productos p
+        where p.id = x.producto_id and p.marca_id = ${id} and x.categoria_id = ${origen}`,
+      sql`update productos set categoria_id = ${destino} where marca_id = ${id} and categoria_id = ${origen}`,
+      sql`delete from producto_categorias x using productos p where p.id = x.producto_id and p.categoria_id = x.categoria_id`,
+      sql`delete from marca_categorias where marca_id = ${id} and categoria_id = ${origen}`,
+      enlazarMarca(id, [destino]),
+      cubrirMarcasSql(),
+    ]);
   });
 }
 
@@ -228,7 +263,7 @@ export async function actualizarMarca(id: string, nombre: string, categoriaIds: 
     const usadas = await sql`select categoria_id as c from productos where marca_id = ${id}
       union select x.categoria_id from producto_categorias x join productos p on p.id = x.producto_id where p.marca_id = ${id}`;
     const suelta = usadas.find(({ c }) => !ancestros(lista, c).some((a) => ids.includes(a.id)));
-    if (suelta) throw new Invalido(`Tiene productos en «${rutaDe(lista, suelta.c)}». Cámbialos primero en Productos.`);
+    if (suelta) throw new Invalido(`Tiene productos en «${rutaDe(lista, suelta.c)}». Muévelos o elimínalos primero.`);
     await sql.transaction([
       sql`update marcas set nombre = ${limpio} where id = ${id}`,
       sql`delete from marca_categorias where marca_id = ${id} and categoria_id <> all(${ids}::text[])`,

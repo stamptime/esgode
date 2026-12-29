@@ -57,7 +57,7 @@ export default function TasasPage() {
         <div className="callout text-ink-secondary">
           Las tasas se definen por categoría, marca y financiera. Crea primero una categoría.
         </div>
-        <Link href="/admin/categorias" className="es-btn es-btn--primary es-btn--md mt-4">
+        <Link href="/inventario" className="es-btn es-btn--primary es-btn--md mt-4">
           Crear categoría
         </Link>
       </main>

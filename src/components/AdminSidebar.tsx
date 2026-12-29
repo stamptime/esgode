@@ -18,9 +18,6 @@ const RUTAS: Record<string, string> = {
   financieras: "/admin/financieras",
   calc: "/calculadora",
   contratos: "/admin/contratos",
-  categorias: "/admin/categorias",
-  marcas: "/admin/marcas",
-  productos: "/admin/productos",
   usuarios: "/admin/usuarios",
 };
 
@@ -36,10 +33,6 @@ const NAV: SidebarItem[] = [
   { id: "financieras", label: "Financieras", icon: "check" },
   { id: "calc", label: "Calculadora", icon: "plus" },
   { id: "contratos", label: "Contratos", icon: "check" },
-  { section: "Catálogo" },
-  { id: "categorias", label: "Categorías", icon: "chevron" },
-  { id: "marcas", label: "Marcas", icon: "chevron" },
-  { id: "productos", label: "Productos", icon: "box" },
   { section: "Equipo" },
   { id: "usuarios", label: "Usuarios y roles", icon: "person" },
 ];
