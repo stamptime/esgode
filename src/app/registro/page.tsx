@@ -3,8 +3,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Lockup } from "@/components/Mark";
 import { Button, TextField } from "@/components/ui";
+import { hora } from "@/lib/formato";
 import { pedir } from "@/lib/useContrato";
-import { ROL, erroresRegistro, limpiarFicha } from "@/lib/usuarios";
+import { ROL } from "@/lib/roles";
+import { erroresRegistro, limpiarFicha } from "@/lib/usuarios";
 import { registrarse, verInvitacion } from "@/server/invitaciones";
 import type { Rol } from "@/lib/types";
 
@@ -16,14 +18,13 @@ const VACIO = {
   correo: "",
   direccion: "",
   nacimiento: "",
-  usuario: "",
   clave: "",
   repetida: "",
 };
 type Clave = keyof typeof VACIO;
 
 export default function RegistroPage() {
-  const [invitacion, setInvitacion] = useState<{ token: string; rol: Rol } | null>(null);
+  const [invitacion, setInvitacion] = useState<{ token: string; rol: Rol; venceEn: string } | null>(null);
   const [invalido, setInvalido] = useState("");
   const [v, setV] = useState(VACIO);
   const [intentado, setIntentado] = useState(false);
@@ -34,7 +35,7 @@ export default function RegistroPage() {
     let vigente = true;
     const token = window.location.hash.slice(1);
     pedir(verInvitacion(token))
-      .then((r) => vigente && setInvitacion({ token, rol: r.rol }))
+      .then((r) => vigente && setInvitacion({ token, rol: r.rol, venceEn: r.venceEn }))
       .catch((e: Error) => vigente && setInvalido(e.message));
     // Otro link abierto en la misma pestaña solo cambia lo que va tras el «#».
     const otro = () => window.location.reload();
@@ -54,8 +55,8 @@ export default function RegistroPage() {
     setOcupado(true);
     setFallo("");
     try {
-      const { nombre, usuario, clave } = v;
-      await pedir(registrarse(invitacion!.token, { nombre, usuario, clave, ...limpiarFicha(v) }));
+      const { nombre, clave } = v;
+      await pedir(registrarse(invitacion!.token, { nombre, clave, ...limpiarFicha(v) }));
       // Entra con la sesión nueva; al reemplazar, el link gastado no queda en «Atrás».
       window.location.replace("/");
     } catch (err) {
@@ -91,22 +92,18 @@ export default function RegistroPage() {
             <h1 className="title-1 m-0">Crea tu cuenta</h1>
             <p className="body m-0 text-ink-secondary">
               Tu rol será <b>{ROL[invitacion.rol]}</b>. Administración podrá ver los datos que escribas, menos tu
-              contraseña.
+              contraseña. Este link vence a las {hora(invitacion.venceEn)}.
             </p>
           </div>
           <form className="flex flex-col gap-4" onSubmit={crear} noValidate>
             <div className="es-caption-label">Tus datos</div>
             {campo("nombre", "Nombre y apellido", { autoComplete: "name" })}
-            {campo("cedula", "Cédula", { inputMode: "numeric", autoComplete: "off" })}
+            {campo("cedula", "Cédula", { inputMode: "numeric", autoComplete: "username" })}
             {campo("nacimiento", "Fecha de cumpleaños", { type: "date", autoComplete: "bday" })}
             {campo("correo", "Correo", { type: "email", inputMode: "email", autoComplete: "email" })}
             {campo("direccion", "Dirección", { autoComplete: "street-address" })}
             <div className="es-caption-label mt-2">Para ingresar</div>
-            {campo("usuario", "Usuario", {
-              placeholder: "nombre.apellido",
-              autoComplete: "username",
-              hint: "En minúsculas y sin espacios.",
-            })}
+            <div className="callout text-ink-secondary">Tu usuario será tu número de cédula.</div>
             {campo("clave", "Contraseña", {
               type: "password",
               autoComplete: "new-password",

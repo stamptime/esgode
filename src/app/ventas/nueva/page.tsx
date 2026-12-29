@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
 import { cop, nombreDe } from "@/lib/formato";
+import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import {
@@ -60,7 +61,7 @@ const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLow
 const soloNumero = (s: string) => Number(s.replace(/\D/g, "").slice(0, 9));
 
 export default function NuevaVentaPage() {
-  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
+  const usuario = useRequerirRol(VENTAS);
   const datos = useStore();
   const [vuelta, setVuelta] = useState(0);
   if (!usuario) return null;
@@ -172,7 +173,7 @@ function Formulario({
 
   return (
     <Marco
-      volver={usuario.rol === "admin" ? "/admin/ventas" : "/ventas"}
+      volver={SUPERVISION.includes(usuario.rol) ? "/admin/ventas" : "/ventas"}
       volverLabel="Volver a ventas"
       titulo="Nueva venta"
       pie={

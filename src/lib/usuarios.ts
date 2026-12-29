@@ -1,10 +1,17 @@
 import { CORREO, nacimientoValido } from "./ventas";
-import type { FichaUsuario, Rol } from "./types";
+import type { FichaUsuario } from "./types";
 
 // Datos personales de las cuentas: todos opcionales.
 
-export const ROL: Record<Rol, string> = { admin: "Administrador", staff: "Staff", asesor: "Asesor de ventas" };
-export const DIAS_INVITACION = 3;
+export const MINUTOS_INVITACION = 30;
+
+/** El usuario es la cédula; al ingresar también vale escrita con puntos o espacios. */
+export function limpiarUsuario(v: unknown): string {
+  const s = String(v ?? "")
+    .trim()
+    .toLowerCase();
+  return /^[\d.\s]+$/.test(s) ? s.replace(/\D/g, "") : s;
+}
 
 const texto = (v: unknown, max: number) =>
   String(v ?? "")
@@ -30,7 +37,6 @@ export function erroresFicha(f: FichaUsuario): Record<string, string> {
 /** Con su link, la persona llena todos sus datos. */
 export function erroresRegistro(v: {
   nombre: string;
-  usuario: string;
   clave: string;
   repetida: string;
   ficha: FichaUsuario;
@@ -41,8 +47,6 @@ export function erroresRegistro(v: {
   if (!v.ficha.correo) e.correo = "Escribe tu correo.";
   if (!v.ficha.direccion) e.direccion = "Escribe tu dirección.";
   if (!v.ficha.nacimiento) e.nacimiento = "Escribe tu fecha de cumpleaños, con el año.";
-  if (!/^[a-z0-9._-]{3,40}$/.test(v.usuario.trim().toLowerCase()))
-    e.usuario = "Usa de 3 a 40 letras, números o puntos, sin espacios ni tildes; por ejemplo laura.perez.";
   if (v.clave.length < 8) e.clave = "Escribe al menos 8 caracteres.";
   else if (v.clave !== v.repetida) e.repetida = "Las contraseñas no coinciden.";
   return e;

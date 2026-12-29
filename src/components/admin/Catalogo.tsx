@@ -19,6 +19,8 @@ export interface Campo {
   opciones?: { valor: string; etiqueta: string }[];
   /** Se elige al crear y luego queda fijo. */
   soloAlCrear?: boolean;
+  /** No se pide al crear; se puede cambiar después. */
+  soloAlEditar?: boolean;
   placeholder?: string;
   ayuda?: string;
 }
@@ -54,6 +56,8 @@ export interface CatalogoProps<Fila extends { id: string }> {
   avisoEliminar: (fila: Fila) => string;
   /** Si falta algo previo (p. ej. categorías para crear marcas), el motivo. */
   bloqueo?: string;
+  /** Consulta: sin crear, guardar ni eliminar. */
+  soloLectura?: boolean;
   /** Bloque propio de la pantalla, entre el encabezado y la lista. */
   extra?: ReactNode;
 }
@@ -85,9 +89,11 @@ export function Catalogo<Fila extends { id: string }>(props: CatalogoProps<Fila>
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
             />
-            <Button icon="plus" disabled={creando || !!props.bloqueo} onClick={() => setCreando(true)}>
-              {props.textos.nuevo}
-            </Button>
+            {props.soloLectura ? null : (
+              <Button icon="plus" disabled={creando || !!props.bloqueo} onClick={() => setCreando(true)}>
+                {props.textos.nuevo}
+              </Button>
+            )}
           </div>
         </header>
 
@@ -196,6 +202,7 @@ function Formulario<Fila extends { id: string }>(
       </div>
 
       {campos.map((c) => {
+        if (c.soloAlEditar && !actual) return null;
         const error = intentado ? errores[c.clave] : undefined;
         const fijo = !!actual && !!c.soloAlCrear;
         if (c.tipo === "interruptor") {
@@ -219,7 +226,7 @@ function Formulario<Fila extends { id: string }>(
                       type="button"
                       className={on ? "chip chip--on" : "chip"}
                       aria-pressed={on}
-                      disabled={fijo && !on}
+                      disabled={(fijo || props.soloLectura) && !on}
                       onClick={() => cambiar(c.clave, o.valor)}
                     >
                       {o.etiqueta}
@@ -245,6 +252,7 @@ function Formulario<Fila extends { id: string }>(
             outlined
             label={c.etiqueta}
             type={c.tipo === "fecha" ? "date" : undefined}
+            disabled={props.soloLectura}
             placeholder={c.placeholder}
             inputMode={c.tipo === "dinero" || c.tipo === "numero" ? "numeric" : undefined}
             value={c.tipo === "dinero" ? (texto ? cop(Number(texto)) : "") : texto}
@@ -267,7 +275,7 @@ function Formulario<Fila extends { id: string }>(
         );
       })}
 
-      <div className="mt-auto flex flex-col gap-3 pt-4">
+      <div className={props.soloLectura ? "hidden" : "mt-auto flex flex-col gap-3 pt-4"}>
         {fallo ? (
           <div className="callout text-danger-text" role="alert">
             {fallo}

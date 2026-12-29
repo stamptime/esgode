@@ -1,5 +1,6 @@
 import "server-only";
 import type { UsuarioEditable } from "@/lib/types";
+import { ROLES } from "@/lib/roles";
 import { erroresFicha, limpiarFicha } from "@/lib/usuarios";
 import { Invalido } from "./conSesion";
 
@@ -17,7 +18,7 @@ export function usuarioValido(u: UsuarioEditable, claveObligatoria: boolean) {
     .toLowerCase();
   if (!/^[a-z0-9._-]{3,40}$/.test(usuario))
     throw new Invalido("Escribe el usuario en minúsculas, sin espacios ni tildes, por ejemplo nombre.apellido.");
-  if (!["admin", "staff", "asesor"].includes(u.rol)) throw new Invalido("Elige el rol del usuario.");
+  if (!ROLES.includes(u.rol)) throw new Invalido("Elige el rol del usuario.");
   const clave = String(u.clave ?? "");
   if ((claveObligatoria || clave) && (clave.length < 8 || clave.length > 100))
     throw new Invalido("Escribe una contraseña de al menos 8 caracteres.");

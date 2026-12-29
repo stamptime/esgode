@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { cop, esHoy, fechaHora } from "@/lib/formato";
 import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
+import { useSesion } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVentasEnVivo } from "@/lib/useVentasEnVivo";
 import {
@@ -68,6 +69,7 @@ const COLUMNAS: DataColumn<Venta>[] = [
 
 export default function RegistroVentasPage() {
   const { ventas, error, cambiar } = useVentasEnVivo();
+  const admin = useSesion().usuario?.rol === "admin";
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busqueda, setBusqueda] = useState("");
   const [selId, setSelId] = useState<string | null>(null);
@@ -178,6 +180,7 @@ export default function RegistroVentasPage() {
         <Detalle
           key={sel.id}
           venta={sel}
+          admin={admin}
           abierto={sel.id === selId}
           onCerrar={() => setSelId(null)}
           onCambio={cambiar}
@@ -187,7 +190,13 @@ export default function RegistroVentasPage() {
   );
 }
 
-function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; onCambio: (v: Venta) => void }) {
+function Detalle(props: {
+  venta: Venta;
+  /** Solo administración factura y anula. */ admin: boolean;
+  abierto: boolean;
+  onCerrar: () => void;
+  onCambio: (v: Venta) => void;
+}) {
   const v = props.venta;
   const c = v.cliente;
   const [ocupado, setOcupado] = useState(false);
@@ -260,7 +269,7 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
         {v.anulada ? <div>Motivo de la anulación: {v.motivoAnulacion}</div> : null}
       </section>
 
-      {estadoVenta(v) === "porfacturar" ? (
+      {props.admin && estadoVenta(v) === "porfacturar" ? (
         <section className="flex flex-col gap-3 rounded-md bg-surface-sunken p-3">
           <div className="callout">
             <b>El cliente pidió factura electrónica.</b> Emítela en el proveedor y escribe aquí su número.
@@ -292,7 +301,7 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
             {porCobrar(v) ? "Marcar como pagada" : "Devolver a pendiente de pago"}
           </Button>
         )}
-        {v.anulada ? null : (
+        {v.anulada || !props.admin ? null : (
           <Button variant="danger" size="sm" disabled={ocupado} onClick={() => setAnulando(true)}>
             Anular venta
           </Button>

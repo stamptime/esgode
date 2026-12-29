@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { erroresFicha, erroresRegistro, limpiarFicha } from "@/lib/usuarios";
+import { erroresFicha, erroresRegistro, limpiarFicha, limpiarUsuario } from "@/lib/usuarios";
 
 describe("ficha del usuario", () => {
   it("es opcional y guarda la cédula solo con números", () => {
@@ -15,7 +15,6 @@ describe("ficha del usuario", () => {
 describe("registro con link", () => {
   const datos = {
     nombre: "Laura Pérez",
-    usuario: "laura.perez",
     clave: "clave-larga",
     repetida: "clave-larga",
     ficha: { cedula: "1118222333", correo: "laura@correo.com", direccion: "Calle 1", nacimiento: "1995-07-15" },
@@ -30,4 +29,9 @@ describe("registro con link", () => {
       "nacimiento",
     ]);
   });
+});
+
+it("al ingresar, la cédula vale con puntos o espacios y los usuarios anteriores siguen igual", () => {
+  expect(limpiarUsuario(" 1.118.222 333 ")).toBe("1118222333");
+  expect(limpiarUsuario("Esmer.Gomez")).toBe("esmer.gomez");
 });

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Catalogo, cuenta, type Valores } from "@/components/admin/Catalogo";
 import { cop, fecha } from "@/lib/formato";
+import { useSesion } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { DOCUMENTOS, claveDocumento, documentoCliente, erroresCliente, limpiarCliente } from "@/lib/ventas";
 import { eliminarCliente, guardarCliente, listarClientes } from "@/server/clientes";
@@ -16,6 +17,7 @@ const nacimiento = (c: Cliente) => (c.nacimiento ? fecha(`${c.nacimiento}T12:00:
 export default function ClientesPage() {
   const [clientes, setClientes] = useState<Cliente[] | null>(null);
   const [error, setError] = useState("");
+  const admin = useSesion().usuario?.rol === "admin";
 
   const cargar = async () => setClientes((await pedir(listarClientes())).clientes);
   useEffect(() => {
@@ -36,6 +38,7 @@ export default function ClientesPage() {
   return (
     <Catalogo<Cliente>
       titulo="Clientes"
+      soloLectura={!admin}
       subtitulo="Se guardan solos con cada venta que lleve documento."
       textos={{
         nuevo: "Nuevo cliente",

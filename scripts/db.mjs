@@ -2,7 +2,7 @@
 //
 //   node --env-file=.env.local scripts/db.mjs setup
 //       Crea las tablas y, si están vacías, carga los datos de ejemplo.
-//   node --env-file=.env.local scripts/db.mjs usuario <usuario> "<Nombre>" <admin|staff|asesor> <contraseña>
+//   node --env-file=.env.local scripts/db.mjs usuario <usuario> "<Nombre>" <admin|staff|asesor|ejecutivo|coordinador> <contraseña>
 //       Crea el usuario o le cambia nombre, rol y contraseña.
 //   node --env-file=.env.local scripts/db.mjs desactivar <usuario>
 
@@ -228,6 +228,12 @@ const MIGRACIONES = {
       usada_en timestamptz,
       usuario_id text)`,
   ],
+  "2026-12-roles-ventas": [
+    sql`alter table usuarios drop constraint if exists usuarios_rol_check`,
+    sql`alter table usuarios add constraint usuarios_rol_check check (rol in ('admin', 'staff', 'asesor', 'ejecutivo', 'coordinador'))`,
+    sql`alter table invitaciones drop constraint if exists invitaciones_rol_check`,
+    sql`alter table invitaciones add constraint invitaciones_rol_check check (rol in ('admin', 'staff', 'asesor', 'ejecutivo', 'coordinador'))`,
+  ],
 };
 
 async function migrar() {
@@ -242,8 +248,8 @@ async function migrar() {
 
 async function usuario() {
   const [nombreUsuario, nombre, rol, clave] = args;
-  if (!nombreUsuario || !nombre || !["admin", "staff", "asesor"].includes(rol) || !clave) {
-    throw new Error('Uso: usuario <usuario> "<Nombre>" <admin|staff|asesor> <contraseña>');
+  if (!nombreUsuario || !nombre || !["admin", "staff", "asesor", "ejecutivo", "coordinador"].includes(rol) || !clave) {
+    throw new Error('Uso: usuario <usuario> "<Nombre>" <admin|staff|asesor|ejecutivo|coordinador> <contraseña>');
   }
   await sql`
     insert into usuarios (usuario, nombre, rol, clave_hash)

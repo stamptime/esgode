@@ -2,6 +2,8 @@
 
 import { randomUUID } from "node:crypto";
 import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuario, UsuarioEditable } from "@/lib/types";
+import { CALCULADORA } from "@/lib/roles";
+import { limpiarFicha, limpiarUsuario } from "@/lib/usuarios";
 import { MAX_GARANTIA } from "@/lib/ventas";
 import { claveCoincide, hashClave } from "./clave";
 import { sql } from "./db";
@@ -15,7 +17,7 @@ export type Resultado = { ok: true; datos: Datos; id?: string } | { ok: false; e
 
 const SIN_SESION: Resultado = { ok: false, error: "Tu sesión terminó. Vuelve a ingresar.", sinSesion: true };
 
-/** Cada rol recibe solo lo suyo: las cuentas, solo admin; el asesor de ventas, solo el catálogo. */
+/** Cada rol recibe solo lo suyo: las cuentas, solo admin; sin calculadora, solo el catálogo. */
 async function leerDatos(rol: Rol): Promise<Datos> {
   const [categorias, marcas, financieras, productos, tasas, usuarios, ajustes] = await sql.transaction(
     [
@@ -34,7 +36,7 @@ async function leerDatos(rol: Rol): Promise<Datos> {
     ],
     { readOnly: true },
   );
-  const credito = rol !== "asesor";
+  const credito = CALCULADORA.includes(rol);
   return {
     categorias,
     marcas,
@@ -58,7 +60,7 @@ export async function entrar(
   clave: string,
   recordar: boolean,
 ): Promise<{ usuario: Usuario; datos: Datos } | null> {
-  const nombre = String(usuario).trim().toLowerCase();
+  const nombre = limpiarUsuario(usuario);
   const filas = await sql`
     select id, usuario, nombre, rol, activo, clave_hash from usuarios where usuario = ${nombre} and activo`;
   const fila = filas[0];
@@ -246,7 +248,10 @@ export async function eliminarTasa(id: string) {
 
 export async function crearUsuario(datos: UsuarioEditable) {
   return comoAdmin(async () => {
-    const u = usuarioValido(datos, true);
+    // El usuario de una cuenta nueva es siempre su cédula.
+    const { cedula } = limpiarFicha(datos);
+    if (!cedula) throw new Invalido("Escribe la cédula: con ese número ingresa.");
+    const u = usuarioValido({ ...datos, usuario: cedula }, true);
     const id = randomUUID();
     await sql`
       insert into usuarios (id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)

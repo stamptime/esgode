@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import * as servidor from "@/server/acciones";
 import { borrarBorrador } from "./borrador";
 import type { Resultado } from "@/server/acciones";
+import { inicioDe } from "./roles";
 import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuario, UsuarioEditable } from "./types";
 
 // Copia en el navegador de lo que vive en la base de datos. Se carga al abrir,
@@ -83,7 +84,7 @@ export function useStore(): Estado {
 
 /* ---------- Sesión ---------- */
 
-export const inicioDe = (rol: Rol) => ({ admin: "/admin/dashboard", staff: "/calculadora", asesor: "/ventas" })[rol];
+export { inicioDe };
 
 export async function iniciarSesion(usuario: string, clave: string, recordar: boolean): Promise<Usuario | null> {
   const r = await servidor.entrar(usuario, clave, recordar);

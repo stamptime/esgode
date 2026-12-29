@@ -7,6 +7,7 @@ import { Aviso } from "@/components/contratos/Marco";
 import { Badge, Button, Icon } from "@/components/ui";
 import { Comprobante } from "@/components/ventas/Comprobante";
 import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
+import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { ESTADOS_VENTA, estadoVenta, numeroVenta, porCobrar, resumenVenta } from "@/lib/ventas";
@@ -17,7 +18,7 @@ import type { Venta } from "@/lib/types";
 // («Guardar como PDF»), igual que en los contratos.
 
 export default function VentaPage() {
-  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
+  const usuario = useRequerirRol(VENTAS);
   const { id } = useParams<{ id: string }>();
   const [venta, setVenta] = useState<Venta | null>(null);
   const [error, setError] = useState("");
@@ -42,7 +43,7 @@ export default function VentaPage() {
   }, []);
 
   if (!usuario) return null;
-  const volver = usuario.rol === "admin" ? "/admin/ventas" : "/ventas";
+  const volver = SUPERVISION.includes(usuario.rol) ? "/admin/ventas" : "/ventas";
   if (!venta)
     return error ? (
       <Aviso

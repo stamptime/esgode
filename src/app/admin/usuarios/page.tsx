@@ -1,13 +1,22 @@
 "use client";
 
-import { Catalogo } from "@/components/admin/Catalogo";
+import { Catalogo, type Valores } from "@/components/admin/Catalogo";
 import { Invitaciones } from "@/components/admin/Invitaciones";
 import { Badge } from "@/components/ui";
 import { actualizarUsuario, crearUsuario, eliminarUsuario, useStore } from "@/lib/store";
-import { ROL, erroresFicha, limpiarFicha } from "@/lib/usuarios";
+import { PERMISOS, ROL, ROLES } from "@/lib/roles";
+import { erroresFicha, limpiarFicha, limpiarUsuario } from "@/lib/usuarios";
 import type { FichaUsuario, Rol, Usuario } from "@/lib/types";
 
 type Fila = Usuario & FichaUsuario;
+
+/** Cuenta nueva: la cédula. Al corregir la cédula de quien ingresa con ella, el usuario la sigue. */
+function usuarioDe(v: Valores, actual: Fila | null): string {
+  const { cedula } = limpiarFicha(v);
+  const escrito = limpiarUsuario(v.usuario);
+  if (!actual) return cedula;
+  return cedula && escrito === actual.usuario && actual.usuario === actual.cedula ? cedula : escrito;
+}
 
 export default function UsuariosPage() {
   const { listo, usuarios, usuario: yo } = useStore();
@@ -48,7 +57,12 @@ export default function UsuariosPage() {
       nombreDe={(u) => u.nombre}
       campos={[
         { clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Nombre Apellido" },
-        { clave: "cedula", etiqueta: "Cédula", tipo: "texto", placeholder: "Opcional" },
+        {
+          clave: "cedula",
+          etiqueta: "Cédula",
+          tipo: "texto",
+          ayuda: "En las cuentas nuevas es el usuario con el que ingresa.",
+        },
         { clave: "correo", etiqueta: "Correo", tipo: "texto", placeholder: "Opcional" },
         { clave: "direccion", etiqueta: "Dirección", tipo: "texto", placeholder: "Opcional" },
         {
@@ -61,20 +75,15 @@ export default function UsuariosPage() {
           clave: "usuario",
           etiqueta: "Usuario",
           tipo: "texto",
-          placeholder: "nombre.apellido",
-          ayuda: "Con este nombre ingresa. En minúsculas y sin espacios.",
+          soloAlEditar: true,
+          ayuda: "Con este dato ingresa. En las cuentas nuevas es la cédula.",
         },
         {
           clave: "rol",
           etiqueta: "Rol",
           tipo: "opcion",
-          opciones: [
-            { valor: "asesor", etiqueta: ROL.asesor },
-            { valor: "staff", etiqueta: ROL.staff },
-            { valor: "admin", etiqueta: ROL.admin },
-          ],
-          ayuda:
-            "Asesor de ventas: registra ventas y ve solo las suyas. Staff: calculadora, contratos y ventas del equipo. Administrador: todo, incluidos tasas, catálogo y usuarios.",
+          opciones: ROLES.map((r) => ({ valor: r, etiqueta: ROL[r] })),
+          ayuda: ROLES.map((r) => `${ROL[r]}: ${PERMISOS[r]}.`).join(" "),
         },
         {
           clave: "clave",
@@ -98,10 +107,13 @@ export default function UsuariosPage() {
       })}
       validar={(v, actual) => {
         const errores = erroresFicha(limpiarFicha(v));
-        const usuario = String(v.usuario).trim().toLowerCase();
+        const usuario = usuarioDe(v, actual);
         const clave = String(v.clave);
         if (!String(v.nombre).trim()) errores.nombre = "Escribe el nombre de la persona, por ejemplo Laura Pérez.";
-        if (!/^[a-z0-9._-]{3,40}$/.test(usuario))
+        if (!actual) {
+          if (!usuario) errores.cedula = "Escribe la cédula: con ese número ingresa.";
+          else if (usuarios.some((u) => u.usuario === usuario)) errores.cedula = "Ya hay una cuenta con esa cédula.";
+        } else if (!/^[a-z0-9._-]{3,40}$/.test(usuario))
           errores.usuario = "Usa de 3 a 40 letras, números o puntos, sin espacios ni tildes; por ejemplo laura.perez.";
         else if (usuarios.some((u) => u.id !== actual?.id && u.usuario === usuario))
           errores.usuario = "Ese usuario ya existe; escribe otro.";
@@ -118,7 +130,7 @@ export default function UsuariosPage() {
       guardar={(v, actual) => {
         const datos = {
           nombre: String(v.nombre).trim(),
-          usuario: String(v.usuario).trim().toLowerCase(),
+          usuario: usuarioDe(v, actual),
           rol: v.rol as Rol,
           activo: v.activo === true,
           clave: String(v.clave) || undefined,

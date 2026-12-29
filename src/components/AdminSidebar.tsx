@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { TarjetaInstalar } from "./Instalar";
 import { Wordmark } from "./Mark";
 import { Button, SidebarNav, cx, type SidebarItem } from "./ui";
+import { ROL } from "@/lib/roles";
 import { cerrarSesion } from "@/lib/store";
 import type { Usuario } from "@/lib/types";
 
@@ -41,6 +42,8 @@ const NAV: SidebarItem[] = [
   { id: "usuarios", label: "Usuarios y roles", icon: "person" },
 ];
 
+const NAV_COORDINADOR = NAV.filter((i) => "id" in i && ["dashboard", "clientes", "ventas"].includes(i.id));
+
 export function AdminSidebar({
   usuario,
   className,
@@ -57,7 +60,7 @@ export function AdminSidebar({
   return (
     <SidebarNav
       className={cx("sticky top-0 h-dvh flex-none", className)}
-      items={NAV}
+      items={usuario.rol === "admin" ? NAV : NAV_COORDINADOR}
       activeId={activo}
       onSelect={(id) => {
         if (!RUTAS[id]) return;
@@ -66,7 +69,7 @@ export function AdminSidebar({
       }}
       logo={<Wordmark height={28} />}
       install={<TarjetaInstalar />}
-      user={{ name: usuario.nombre, role: "Administrador" }}
+      user={{ name: usuario.nombre, role: ROL[usuario.rol] }}
       userAction={
         <Button variant="plain" size="sm" onClick={cerrarSesion}>
           Salir

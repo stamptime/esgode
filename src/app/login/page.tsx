@@ -31,7 +31,7 @@ export default function LoginPage() {
     setEntrando(true);
     try {
       if (!(await iniciarSesion(usuario, clave, recordar))) {
-        setError("Revisa el usuario y la contraseña; deben ser los que te asignó administración.");
+        setError("Revisa el usuario y la contraseña. Si creaste tu cuenta con un link, tu usuario es la cédula.");
       }
     } catch {
       setError("No se pudo conectar. Revisa tu internet y vuelve a intentar.");
@@ -46,7 +46,9 @@ export default function LoginPage() {
           <Lockup width={200} />
         </div>
         <h1 className="title-1 m-0">Ingresa a tu cuenta</h1>
-        <p className="body m-0 text-ink-secondary">Usa el usuario que te asignó administración.</p>
+        <p className="body m-0 text-ink-secondary">
+          Usa tu número de cédula o el usuario que te asignó administración.
+        </p>
       </div>
 
       <form className="flex flex-col gap-4" onSubmit={entrar} noValidate>
@@ -54,7 +56,7 @@ export default function LoginPage() {
           className="max-w-none"
           label="Usuario"
           name="usuario"
-          placeholder="nombre.apellido"
+          placeholder="Número de cédula"
           autoComplete="username"
           value={usuario}
           onChange={(e) => {

@@ -3,11 +3,13 @@
 import { randomUUID } from "node:crypto";
 import type { Cliente, ClienteNuevo } from "@/lib/types";
 import { claveDocumento, erroresCliente, limpiarCliente } from "@/lib/ventas";
-import { ADMIN, Invalido, VENTAS, conSesion } from "./conSesion";
+import { ADMIN, SUPERVISION, VENTAS } from "@/lib/roles";
+import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 
 // Base de clientes. Se llena con las ventas (crearVenta). Quien vende solo puede
-// consultar un cliente con su documento completo; la lista es de administración.
+// consultar un cliente con su documento completo; la lista la ven
+// administración y coordinación, y solo administración la corrige.
 
 const CAMPOS = sql.unsafe(`c.tipo_doc as "tipoDoc", c.documento, c.nombre, c.correo, c.cel, c.dir,
   coalesce(c.nacimiento::text, '') as nacimiento`);
@@ -27,7 +29,7 @@ export async function buscarCliente(
 export async function listarClientes(): Promise<
   { ok: true; clientes: Cliente[] } | { ok: false; error: string; sinSesion?: boolean }
 > {
-  return conSesion(ADMIN, async () => {
+  return conSesion(SUPERVISION, async () => {
     const filas = await sql`
       select c.id, ${CAMPOS}, coalesce(v.compras, 0)::int as compras, coalesce(v.comprado, 0)::float8 as comprado
       from clientes c

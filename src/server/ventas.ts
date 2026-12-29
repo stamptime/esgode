@@ -12,7 +12,8 @@ import {
   totalesVenta,
   type Catalogo,
 } from "@/lib/ventas";
-import { ADMIN, Invalido, VENTAS, conSesion } from "./conSesion";
+import { ADMIN, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
+import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 
 // Acciones de ventas. El staff y los asesores venden y descargan el comprobante; marcar la
@@ -34,10 +35,10 @@ const aVenta = (f: Record<string, unknown>) =>
     pagadoEn: f.pagadoEn ? new Date(f.pagadoEn as string | Date).toISOString() : null,
   }) as Venta;
 
-/** La venta, si el usuario puede verla: el asesor solo ve las que registró. */
+/** La venta, si el usuario puede verla: asesores y ejecutivos solo ven las que registraron. */
 async function leer(id: string, u: Usuario): Promise<Venta> {
   const filas = await sql`select ${COLUMNAS} from ventas
-    where id = ${String(id)} and (${u.rol !== "asesor"}::boolean or creado_por_id = ${u.id})`;
+    where id = ${String(id)} and (${!SOLO_SUYAS.includes(u.rol)}::boolean or creado_por_id = ${u.id})`;
   if (!filas[0]) throw new Invalido("Esa venta no existe. Vuelve al registro.");
   return aVenta(filas[0]);
 }
@@ -46,15 +47,14 @@ export async function obtenerVenta(id: string): Promise<RespuestaVenta> {
   return conSesion(VENTAS, async (u) => ({ venta: await leer(id, u) }));
 }
 
-/** Administración ve todo el registro; el asesor, todas las suyas; el staff, las del equipo de las últimas dos semanas. */
+/** Administración y coordinación ven todo el registro; asesores y ejecutivos, todas las suyas; el staff, las del equipo de las últimas dos semanas. */
 export async function listarVentas(): Promise<RespuestaVentas> {
   return conSesion(VENTAS, async (u) => {
-    const filas =
-      u.rol === "admin"
-        ? await sql`select ${COLUMNAS} from ventas order by creado_en desc`
-        : u.rol === "asesor"
-          ? await sql`select ${COLUMNAS} from ventas where creado_por_id = ${u.id} order by creado_en desc`
-          : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
+    const filas = SUPERVISION.includes(u.rol)
+      ? await sql`select ${COLUMNAS} from ventas order by creado_en desc`
+      : SOLO_SUYAS.includes(u.rol)
+        ? await sql`select ${COLUMNAS} from ventas where creado_por_id = ${u.id} order by creado_en desc`
+        : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
     return { ventas: filas.map(aVenta) };
   });
 }
@@ -66,7 +66,7 @@ export async function listarVentas(): Promise<RespuestaVentas> {
 export async function sincronizarVentas(
   version: number | null,
 ): Promise<{ ok: true; version: number; ventas: Venta[] | null } | { ok: false; error: string; sinSesion?: boolean }> {
-  return conSesion(ADMIN, async () => {
+  return conSesion(SUPERVISION, async () => {
     const [f] = await sql`select (count(*) + coalesce(sum(cambios), 0))::int as version from ventas`;
     if (f.version === version) return { version: f.version as number, ventas: null };
     const filas = await sql`select ${COLUMNAS} from ventas order by creado_en desc`;
@@ -74,12 +74,13 @@ export async function sincronizarVentas(
   });
 }
 
-/** Quien vende puede marcar como pagada una venta que ve; devolverla a pendiente es de administración. */
+/** Quien vende puede marcar como pagada una venta que ve; devolverla a pendiente es de administración y coordinación. */
 export async function marcarPago(id: string, pagada: boolean): Promise<RespuestaVenta> {
   return conSesion(VENTAS, async (u) => {
     const venta = await leer(id, u);
     if (venta.anulada) throw new Invalido("Esta venta está anulada; su pago no se puede cambiar.");
-    if (pagada !== true && u.rol !== "admin") throw new Invalido("Solo administración puede devolverla a pendiente.");
+    if (pagada !== true && !SUPERVISION.includes(u.rol))
+      throw new Invalido("Solo administración o coordinación puede devolverla a pendiente.");
     if (pagada === true)
       await sql`update ventas set pago = 'pagada', pagado_en = now(), pagado_por = ${u.nombre}, cambios = cambios + 1
         where id = ${venta.id} and pago = 'pendiente' and not anulada`;

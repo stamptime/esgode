@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import type { Foto, HuecoFoto } from "@/lib/types";
-import { CONTRATOS, usuarioCon } from "@/server/conSesion";
+import { CONTRATOS } from "@/lib/roles";
+import { usuarioCon } from "@/server/conSesion";
 import { sql } from "@/server/db";
 import { TIPOS_FOTO, borrarFotos, subirFoto } from "@/server/fotos";
 import { leerContrato } from "@/server/registro";

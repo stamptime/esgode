@@ -10,6 +10,7 @@ import { Avatar, Badge, Button, SegmentedControl, TextField, cx } from "@/compon
 import { cotizar, type Cotizacion } from "@/lib/finanzas";
 import { cop, fechaHora, pct } from "@/lib/formato";
 import { nombreDe } from "@/lib/formato";
+import { CALCULADORA, CONTRATOS, ROL, SOLO_SUYAS } from "@/lib/roles";
 import { cerrarSesion, useRequerirRol, useStore } from "@/lib/store";
 import type { Datos, Tasa, Usuario } from "@/lib/types";
 
@@ -24,7 +25,7 @@ const etiquetaTipo = (t: Tasa) => (t.tipo === "mensual" ? "Tasa mensual" : "Efec
 const tasaCorta = (t: Tasa) => pct(t.tasa) + (t.tipo === "mensual" ? " mensual" : " E.A.");
 
 export default function CalculadoraPage() {
-  const usuario = useRequerirRol(["staff", "admin"]);
+  const usuario = useRequerirRol(CALCULADORA);
   const datos = useStore();
   if (!usuario) return null;
   return <Calculadora usuario={usuario} datos={datos} />;
@@ -114,19 +115,23 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
             >
               <div>
                 <div className="headline">{usuario.nombre}</div>
-                <div className="footnote text-ink-secondary">Staff</div>
+                <div className="footnote text-ink-secondary">{ROL[usuario.rol]}</div>
               </div>
-              <Link href="/contratos/nuevo" className="es-btn es-btn--primary es-btn--md" role="menuitem">
-                Nuevo contrato
-              </Link>
-              <Link href="/contratos" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
-                Mis contratos
-              </Link>
+              {CONTRATOS.includes(usuario.rol) ? (
+                <>
+                  <Link href="/contratos/nuevo" className="es-btn es-btn--primary es-btn--md" role="menuitem">
+                    Nuevo contrato
+                  </Link>
+                  <Link href="/contratos" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
+                    Mis contratos
+                  </Link>
+                </>
+              ) : null}
               <Link href="/ventas/nueva" className="es-btn es-btn--primary es-btn--md" role="menuitem">
                 Nueva venta
               </Link>
               <Link href="/ventas" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
-                Ventas
+                {SOLO_SUYAS.includes(usuario.rol) ? "Mis ventas" : "Ventas"}
               </Link>
               <Button variant="secondary" onClick={cerrarSesion}>
                 Cerrar sesión

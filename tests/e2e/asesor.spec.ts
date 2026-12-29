@@ -18,7 +18,7 @@ async function vender(page: Page, cliente: string) {
 }
 
 test("administración crea un asesor, que vende y solo ve lo suyo", async ({ browser }) => {
-  const cuenta = { usuario: "prueba.asesor", clave: randomBytes(12).toString("base64url") };
+  const cuenta = { usuario: "1118222333", clave: randomBytes(12).toString("base64url") };
   const admin = await entrar(browser, "admin");
   await admin.goto("/admin/usuarios");
   await admin.getByRole("button", { name: "Nuevo usuario" }).click();
@@ -27,14 +27,14 @@ test("administración crea un asesor, que vende y solo ve lo suyo", async ({ bro
   await admin.getByRole("textbox", { name: "Correo" }).fill("asesor@correo.com");
   await admin.getByRole("textbox", { name: "Dirección" }).fill("Calle 10 # 5-20");
   await admin.getByLabel("Fecha de cumpleaños").fill("1995-07-15");
-  await admin.getByRole("textbox", { name: "Usuario", exact: true }).fill(cuenta.usuario);
+  await expect(admin.getByRole("textbox", { name: "Usuario", exact: true })).toHaveCount(0);
   await admin.getByRole("textbox", { name: "Contraseña" }).fill(cuenta.clave);
   await expect(admin.getByRole("button", { name: "Asesor de ventas" })).toHaveAttribute("aria-pressed", "true");
   await admin.getByRole("button", { name: "Crear usuario" }).click();
-  await expect(admin.getByRole("row", { name: /prueba\.asesor/ })).toContainText("Asesor de ventas");
-  await expect(admin.getByRole("row", { name: /prueba\.asesor/ })).toContainText("1118222333");
+  await expect(admin.getByRole("row", { name: /Asesor de pruebas/ })).toContainText("Asesor de ventas");
+  await expect(admin.getByRole("row", { name: /Asesor de pruebas/ })).toContainText("1118222333");
   await admin.reload();
-  await admin.getByRole("row", { name: /prueba\.asesor/ }).click();
+  await admin.getByRole("row", { name: /Asesor de pruebas/ }).click();
   await expect(admin.getByRole("textbox", { name: "Correo" })).toHaveValue("asesor@correo.com");
   await expect(admin.getByRole("textbox", { name: "Dirección" })).toHaveValue("Calle 10 # 5-20");
   await expect(admin.getByLabel("Fecha de cumpleaños")).toHaveValue("1995-07-15");

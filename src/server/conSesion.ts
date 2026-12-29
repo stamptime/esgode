@@ -1,13 +1,9 @@
 import "server-only";
 import type { Rol, Usuario } from "@/lib/types";
+import { ADMIN } from "@/lib/roles";
 import { usuarioActual } from "./sesion";
 
 const SIN_SESION = { ok: false, error: "Tu sesión terminó. Vuelve a ingresar.", sinSesion: true } as const;
-
-// Quién puede correr cada acción. El asesor de ventas no entra a contratos: tienen cédulas y fotos de clientes.
-export const ADMIN: Rol[] = ["admin"];
-export const CONTRATOS: Rol[] = ["admin", "staff"];
-export const VENTAS: Rol[] = ["admin", "staff", "asesor"];
 
 /** El usuario de la sesión, si su rol está permitido. */
 export async function usuarioCon(roles: Rol[]): Promise<Usuario | null> {

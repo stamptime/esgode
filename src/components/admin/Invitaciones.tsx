@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Icon, SegmentedControl, TextField } from "@/components/ui";
+import { Button, Icon, TextField } from "@/components/ui";
 import { fechaHora } from "@/lib/formato";
 import { pedir } from "@/lib/useContrato";
-import { DIAS_INVITACION, ROL } from "@/lib/usuarios";
+import { PERMISOS, ROL, ROLES } from "@/lib/roles";
+import { MINUTOS_INVITACION } from "@/lib/usuarios";
 import { anularInvitacion, crearInvitacion, listarInvitaciones } from "@/server/invitaciones";
 import type { Invitacion, Rol } from "@/lib/types";
-
-const ROLES = (["asesor", "staff", "admin"] as const).map((r) => ({ value: r, label: ROL[r] }));
 
 /** Genera links de registro de un solo uso y muestra los que siguen sin usar. */
 export function Invitaciones() {
@@ -60,27 +59,35 @@ export function Invitaciones() {
       <div className="flex flex-col gap-0.5">
         <h2 className="headline m-0">Invitar con un link</h2>
         <div className="callout text-ink-secondary">
-          La persona crea su usuario y contraseña y llena sus datos. Sirve una sola vez y vence en {DIAS_INVITACION}{" "}
-          días.
+          La persona llena sus datos y crea su contraseña; ingresa con su cédula. Sirve una sola vez y vence en{" "}
+          {MINUTOS_INVITACION} minutos.
         </div>
       </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <SegmentedControl
-          className="max-w-full overflow-x-auto"
-          label="Rol del link"
-          options={ROLES}
-          value={rol}
-          onChange={(v) => setRol(v as Rol)}
-        />
-        <Button icon="plus" disabled={ocupado} onClick={generar}>
-          Generar link
-        </Button>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Rol del link">
+        {ROLES.map((r) => (
+          <button
+            key={r}
+            type="button"
+            role="radio"
+            aria-checked={r === rol}
+            className={r === rol ? "chip chip--on" : "chip"}
+            onClick={() => setRol(r)}
+          >
+            {ROL[r]}
+          </button>
+        ))}
+      </div>
+      <div className="callout text-ink-secondary">
+        {ROL[rol]}: {PERMISOS[rol]}.
       </div>
       {rol === "admin" ? (
         <div className="callout text-danger-text">
           Quien reciba este link podrá ver y cambiar todo, incluidos los usuarios.
         </div>
       ) : null}
+      <Button icon="plus" className="self-start" disabled={ocupado} onClick={generar}>
+        Generar link
+      </Button>
       {link ? (
         <div className="flex flex-col gap-3 rounded-md border border-hairline p-3">
           <TextField
@@ -97,7 +104,7 @@ export function Invitaciones() {
             </Button>
             <a
               className="es-btn es-btn--secondary es-btn--md"
-              href={`https://wa.me/?text=${encodeURIComponent(`Crea tu cuenta de Esgode con este link. Sirve una sola vez y vence en ${DIAS_INVITACION} días: ${link.url}`)}`}
+              href={`https://wa.me/?text=${encodeURIComponent(`Crea tu cuenta de Esgode con este link. Sirve una sola vez y vence en ${MINUTOS_INVITACION} minutos: ${link.url}`)}`}
               target="_blank"
               rel="noopener noreferrer"
             >

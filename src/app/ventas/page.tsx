@@ -8,41 +8,43 @@ import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { BotonInstalar } from "@/components/Instalar";
 import { Badge, Button } from "@/components/ui";
 import { cop, fechaHora } from "@/lib/formato";
+import { CALCULADORA, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
 import { cerrarSesion, useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { ESTADOS_VENTA, estadoVenta, numeroVenta } from "@/lib/ventas";
 import { listarVentas } from "@/server/ventas";
 import type { Venta } from "@/lib/types";
 
-// Ventas en el celular: el asesor ve las suyas; el staff, las del equipo de las últimas dos semanas.
+// Ventas en el celular: asesores y ejecutivos ven las suyas; el staff, las del equipo de las últimas dos semanas.
 
 export default function VentasPage() {
-  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
+  const usuario = useRequerirRol(VENTAS);
   const router = useRouter();
   const [ventas, setVentas] = useState<Venta[] | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (usuario?.rol === "admin") router.replace("/admin/ventas");
+    if (usuario && SUPERVISION.includes(usuario.rol)) router.replace("/admin/ventas");
   }, [usuario, router]);
   useEffect(() => {
-    if (!usuario || usuario.rol === "admin") return;
+    if (!usuario || SUPERVISION.includes(usuario.rol)) return;
     pedir(listarVentas())
       .then((r) => setVentas(r.ventas))
       .catch((e: Error) => setError(e.message));
   }, [usuario]);
 
-  if (!usuario || usuario.rol === "admin") return null;
-  const asesor = usuario.rol === "asesor";
+  if (!usuario || SUPERVISION.includes(usuario.rol)) return null;
+  const suyas = SOLO_SUYAS.includes(usuario.rol);
+  const esInicio = !CALCULADORA.includes(usuario.rol);
   return (
     <Marco
-      volver={asesor ? undefined : "/calculadora"}
+      volver={esInicio ? undefined : "/calculadora"}
       volverLabel="Volver a la calculadora"
-      titulo={asesor ? "Mis ventas" : "Ventas"}
-      subtitulo={asesor ? usuario.nombre : "Las de las últimas dos semanas."}
-      // Para el asesor esta es la pantalla de inicio: aquí instala la app y cierra sesión.
+      titulo={suyas ? "Mis ventas" : "Ventas"}
+      subtitulo={suyas ? usuario.nombre : "Las de las últimas dos semanas."}
+      // Sin calculadora esta es la pantalla de inicio: aquí instala la app y cierra sesión.
       lado={
-        asesor ? (
+        esInicio ? (
           <>
             <BotonInstalar />
             <Button variant="plain" size="sm" onClick={cerrarSesion}>

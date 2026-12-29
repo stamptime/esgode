@@ -2,9 +2,10 @@
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Invitacion, Rol, UsuarioEditable } from "@/lib/types";
-import { DIAS_INVITACION, erroresRegistro, limpiarFicha } from "@/lib/usuarios";
+import { MINUTOS_INVITACION, erroresRegistro, limpiarFicha } from "@/lib/usuarios";
 import { hashClave } from "./clave";
-import { ADMIN, Invalido, VENTAS, conSesion } from "./conSesion";
+import { ADMIN, ROLES } from "@/lib/roles";
+import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 import { abrirSesion } from "./sesion";
 import { usuarioValido } from "./usuarioValido";
@@ -20,10 +21,10 @@ export async function crearInvitacion(
   rol: Rol,
 ): Promise<{ ok: true; token: string } | { ok: false; error: string; sinSesion?: boolean }> {
   return conSesion(ADMIN, async (u) => {
-    if (!VENTAS.includes(rol)) throw new Invalido("Elige el rol del usuario.");
+    if (!ROLES.includes(rol)) throw new Invalido("Elige el rol del usuario.");
     const token = randomBytes(32).toString("base64url");
     await sql`insert into invitaciones (id, token_hash, rol, creado_por, vence_en)
-      values (${randomUUID()}, ${hashToken(token)}, ${rol}, ${u.nombre}, now() + make_interval(days => ${DIAS_INVITACION}::int))`;
+      values (${randomUUID()}, ${hashToken(token)}, ${rol}, ${u.nombre}, now() + make_interval(mins => ${MINUTOS_INVITACION}::int))`;
     return { token };
   });
 }
@@ -51,40 +52,43 @@ export async function anularInvitacion(
 
 /* ---------- Públicas: las usa quien tiene el link, sin sesión ---------- */
 
-async function rolDe(token: string): Promise<Rol | null> {
-  const filas = await sql`select rol from invitaciones
+async function vigente(token: string): Promise<{ rol: Rol; venceEn: string } | null> {
+  const [f] = await sql`select rol, vence_en from invitaciones
     where token_hash = ${hashToken(token)} and usada_en is null and vence_en > now()`;
-  return (filas[0]?.rol as Rol | undefined) ?? null;
+  return f ? { rol: f.rol as Rol, venceEn: new Date(f.vence_en).toISOString() } : null;
 }
 
-export async function verInvitacion(token: string): Promise<{ ok: true; rol: Rol } | { ok: false; error: string }> {
-  const rol = await rolDe(token);
-  return rol ? { ok: true, rol } : { ok: false, error: NO_SIRVE };
+export async function verInvitacion(
+  token: string,
+): Promise<{ ok: true; rol: Rol; venceEn: string } | { ok: false; error: string }> {
+  const i = await vigente(token);
+  return i ? { ok: true, ...i } : { ok: false, error: NO_SIRVE };
 }
 
 /** Crea la cuenta con el rol del link, lo gasta y deja la sesión abierta. */
 export async function registrarse(
   token: string,
-  datos: Omit<UsuarioEditable, "rol" | "activo">,
+  datos: Omit<UsuarioEditable, "usuario" | "rol" | "activo">,
 ): Promise<{ ok: true; rol: Rol } | { ok: false; error: string }> {
   try {
-    const rol = await rolDe(token);
-    if (!rol) throw new Invalido(NO_SIRVE);
+    const invitacion = await vigente(token);
+    if (!invitacion) throw new Invalido(NO_SIRVE);
     const clave = String(datos?.clave ?? "");
+    const ficha = limpiarFicha(datos ?? {});
     const [error] = Object.values(
       erroresRegistro({
         nombre: String(datos?.nombre ?? ""),
-        usuario: String(datos?.usuario ?? ""),
         clave,
         repetida: clave,
-        ficha: limpiarFicha(datos ?? {}),
+        ficha,
       }),
     );
     if (error) throw new Invalido(error);
-    const u = usuarioValido({ ...datos, rol, activo: true }, true);
+    const { rol } = invitacion;
+    const u = usuarioValido({ ...datos, usuario: ficha.cedula, rol, activo: true }, true);
     const id = randomUUID();
-    // Una sola sentencia: si dos personas envían el mismo link, solo una lo gasta; y si el
-    // usuario ya existe, falla todo y el link sigue sirviendo.
+    // Una sola sentencia: si dos personas envían el mismo link, solo una lo gasta; y si la
+    // cédula ya tiene cuenta, falla todo y el link sigue sirviendo.
     const filas = await sql`
       with i as (
         update invitaciones set usada_en = now(), usuario_id = ${id}
@@ -101,7 +105,10 @@ export async function registrarse(
   } catch (e) {
     if (e instanceof Invalido) return { ok: false, error: e.message };
     if ((e as { code?: string }).code === "23505")
-      return { ok: false, error: "Ese usuario ya existe; escribe otro, por ejemplo con un número al final." };
+      return {
+        ok: false,
+        error: "Ya hay una cuenta con esa cédula. Revisa el número o pídele ayuda a administración.",
+      };
     console.error(e);
     return { ok: false, error: "No se pudo crear la cuenta. Revisa tu conexión y vuelve a intentar." };
   }
