@@ -2,6 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { AjustesContratos, Datos, Producto, Tasa, TasaEditable, Usuario, UsuarioEditable } from "@/lib/types";
+import { MAX_GARANTIA } from "@/lib/ventas";
 import { claveCoincide, hashClave } from "./clave";
 import { sql } from "./db";
 import { abrirSesion, cerrarSesion, usuarioActual } from "./sesion";
@@ -20,7 +21,7 @@ async function leerDatos(conUsuarios: boolean): Promise<Datos> {
       sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
       sql`select id, nombre from financieras order by orden`,
       sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre,
-            precio::float8 as precio, activo from productos order by orden`,
+            precio::float8 as precio, activo, garantia from productos order by orden`,
       sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", financiera_id as "financieraId",
             tipo, tasa::float8 as tasa, plazos, inicial_min as "inicialMin", activa,
             actualizado_en as "actualizadoEn", actualizado_por as "actualizadoPor"
@@ -169,7 +170,10 @@ function productoValido(p: ProductoEditable) {
   const precio = Number(p.precio);
   if (!Number.isInteger(precio) || precio <= 0 || precio > 9_999_999_999)
     throw new Invalido("Escribe el precio en pesos, sin decimales.");
-  return { nombre: nombreValido(p.nombre), marcaId: String(p.marcaId), precio, activo: p.activo === true };
+  const garantia = Number(p.garantia ?? 0);
+  if (!Number.isInteger(garantia) || garantia < 0 || garantia > MAX_GARANTIA)
+    throw new Invalido(`Escribe la garantía en meses, entre 0 y ${MAX_GARANTIA}.`);
+  return { nombre: nombreValido(p.nombre), marcaId: String(p.marcaId), precio, activo: p.activo === true, garantia };
 }
 
 // La categoría del producto es siempre la de su marca.
@@ -178,8 +182,8 @@ export async function crearProducto(datos: ProductoEditable) {
     const p = productoValido(datos);
     const id = randomUUID();
     await sql`
-      insert into productos (id, categoria_id, marca_id, nombre, precio, activo)
-      select ${id}, m.categoria_id, m.id, ${p.nombre}, ${p.precio}, ${p.activo} from marcas m where m.id = ${p.marcaId}`;
+      insert into productos (id, categoria_id, marca_id, nombre, precio, activo, garantia)
+      select ${id}, m.categoria_id, m.id, ${p.nombre}, ${p.precio}, ${p.activo}, ${p.garantia} from marcas m where m.id = ${p.marcaId}`;
     return id;
   });
 }
@@ -188,7 +192,7 @@ export async function actualizarProducto(id: string, datos: ProductoEditable) {
   return comoAdmin(async () => {
     const p = productoValido(datos);
     await sql`
-      update productos set nombre = ${p.nombre}, precio = ${p.precio}, activo = ${p.activo},
+      update productos set nombre = ${p.nombre}, precio = ${p.precio}, activo = ${p.activo}, garantia = ${p.garantia},
         marca_id = m.id, categoria_id = m.categoria_id
       from marcas m where m.id = ${p.marcaId} and productos.id = ${id}`;
   });

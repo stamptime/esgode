@@ -22,6 +22,7 @@ import {
   estadoVenta,
   nombreMedio,
   numeroVenta,
+  textoGarantia,
   valorLinea,
   type EstadoVenta,
 } from "@/lib/ventas";
@@ -85,7 +86,11 @@ export default function RegistroVentasPage() {
   const q = sinTildes(busqueda.trim());
   const filtradas = ventas.filter(
     (v) =>
-      pasa(v, filtro) && (!q || sinTildes(`${numeroVenta(v)} ${v.cliente.nombre} ${v.cliente.documento}`).includes(q)),
+      pasa(v, filtro) &&
+      (!q ||
+        sinTildes(
+          `${numeroVenta(v)} ${v.cliente.nombre} ${v.cliente.documento} ${v.lineas.flatMap((l) => l.imeis ?? []).join(" ")}`,
+        ).includes(q)),
   );
   const sel = filtradas.find((v) => v.id === selId) ?? filtradas[0] ?? null;
 
@@ -112,7 +117,7 @@ export default function RegistroVentasPage() {
           <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
             <TextField
               className="w-full sm:w-65"
-              placeholder="Buscar por número, cliente o documento"
+              placeholder="Buscar por número, cliente, documento o IMEI"
               leading="search"
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
@@ -219,6 +224,12 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
             <span className="min-w-0">
               {l.cantidad} × {l.descripcion}
               {l.detalle ? <span className="footnote block text-ink-secondary">{l.detalle}</span> : null}
+              {l.imeis?.length ? (
+                <span className="footnote block text-ink-secondary">IMEI: {l.imeis.join(", ")}</span>
+              ) : null}
+              {l.garantia ? (
+                <span className="footnote block text-ink-secondary">{textoGarantia(l, v.creadoEn)}</span>
+              ) : null}
             </span>
             <span className="data whitespace-nowrap">{cop(valorLinea(l))}</span>
           </div>

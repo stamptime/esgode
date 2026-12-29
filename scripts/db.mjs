@@ -166,6 +166,10 @@ const MIGRACIONES = {
       unique (emisor, anio, numero))`,
     sql`create index if not exists ventas_creado_en on ventas (creado_en desc)`,
   ],
+  "2026-12-garantia-productos": [
+    sql`alter table productos
+      add column if not exists garantia int not null default 0 check (garantia between 0 and 60)`,
+  ],
 };
 
 async function migrar() {

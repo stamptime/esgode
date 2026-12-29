@@ -1,15 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
 import { cop, nombreDe } from "@/lib/formato";
-import { useRequerirRol, useStore } from "@/lib/store";
+import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import {
   DOCUMENTOS,
   IVA,
+  MAX_IMEIS,
   MAX_LINEAS,
   MEDIOS,
   erroresVenta,
@@ -18,7 +19,7 @@ import {
   valorLinea,
 } from "@/lib/ventas";
 import { crearVenta } from "@/server/ventas";
-import type { Datos, LineaVenta, MedioPago, Producto, TipoDocumento, Usuario, VentaNueva } from "@/lib/types";
+import type { Datos, LineaNueva, MedioPago, Producto, TipoDocumento, Usuario, VentaNueva } from "@/lib/types";
 
 // Nueva venta en una sola pantalla: productos, cliente, pago y si el cliente
 // pide factura electrónica. Al registrarla queda numerada y ya no se edita.
@@ -36,12 +37,32 @@ const soloNumero = (s: string) => Number(s.replace(/\D/g, "").slice(0, 9));
 export default function NuevaVentaPage() {
   const usuario = useRequerirRol(["staff", "admin"]);
   const datos = useStore();
+  const [vuelta, setVuelta] = useState(0);
   if (!usuario) return null;
-  return <Formulario usuario={usuario} datos={datos} />;
+  return <Formulario key={vuelta} usuario={usuario} datos={datos} onTerminada={() => setVuelta((n) => n + 1)} />;
 }
 
-function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
+function Formulario({
+  usuario,
+  datos,
+  onTerminada,
+}: {
+  usuario: Usuario;
+  datos: Datos;
+  /** La venta quedó registrada y ya se salió de la pantalla: la próxima empieza de cero. */
+  onTerminada: () => void;
+}) {
   const router = useRouter();
+  const registrada = useRef(false);
+  // Next conserva el estado de la página al salir (la oculta sin desmontarla): sin esto, la
+  // siguiente venta encontraría el formulario anterior, con su mismo id.
+  const terminar = useRef(onTerminada);
+  useEffect(
+    () => () => {
+      if (registrada.current) terminar.current();
+    },
+    [],
+  );
   // El mismo id en cada reintento: si la respuesta se pierde, la venta no se duplica.
   const [id] = useState(() => crypto.randomUUID());
   const [d, setD] = useState<VentaNueva>(VACIA);
@@ -53,16 +74,20 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
   const cambiar = (parche: Partial<VentaNueva>) => setD((p) => ({ ...p, ...parche }));
   const cliente = (parche: Partial<VentaNueva["cliente"]>) =>
     setD((p) => ({ ...p, cliente: { ...p.cliente, ...parche } }));
-  const linea = (i: number, parche: Partial<LineaVenta>) =>
+  const linea = (i: number, parche: Partial<LineaNueva>) =>
     setD((p) => ({ ...p, lineas: p.lineas.map((l, j) => (j === i ? { ...l, ...parche } : l)) }));
 
   function agregar(p?: Producto) {
-    const nueva: LineaVenta = {
+    const nueva: LineaNueva = {
       productoId: p?.id ?? null,
       descripcion: p ? `${nombreDe(datos.marcas, p.marcaId)} ${p.nombre}` : busca.trim(),
       detalle: "",
+      imeis: [],
+      categoria: "",
+      marca: "",
       cantidad: 1,
       precio: p?.precio ?? 0,
+      garantia: p?.garantia ?? 0,
     };
     setD((x) => ({ ...x, lineas: [...x.lineas, nueva] }));
     setBusca("");
@@ -86,6 +111,8 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
     setFallo("");
     try {
       await pedir(crearVenta(id, d));
+      if (d.lineas.some((l) => !l.productoId)) refrescar();
+      registrada.current = true;
       router.replace(`/ventas/${id}`);
     } catch (e) {
       setFallo((e as Error).message);
@@ -117,6 +144,16 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
     >
       <section className="flex flex-col gap-3">
         <div className="es-caption-label">Productos</div>
+        <datalist id="categorias-catalogo">
+          {datos.categorias.map((c) => (
+            <option key={c.id} value={c.nombre} />
+          ))}
+        </datalist>
+        <datalist id="marcas-catalogo">
+          {[...new Set(datos.marcas.map((m) => m.nombre))].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
         {d.lineas.map((l, i) => (
           <div key={i} role="group" aria-label={`Producto ${i + 1}`} className="es-card flex flex-col gap-3 p-4">
             <TextField
@@ -128,11 +165,77 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
             />
             <TextField
               className="max-w-none"
-              label="Serial, IMEI o detalle"
+              label="Serial o detalle"
               placeholder="Opcional"
               value={l.detalle}
               onChange={(e) => linea(i, { detalle: e.target.value })}
             />
+            {l.imeis.map((imei, j) => (
+              <div key={j} className="flex items-start gap-2">
+                <TextField
+                  className="max-w-none flex-1"
+                  label={`IMEI ${j + 1}`}
+                  placeholder="15 dígitos"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={imei}
+                  onChange={(e) =>
+                    linea(i, {
+                      imeis: l.imeis.map((x, k) => (k === j ? e.target.value.replace(/\D/g, "").slice(0, 15) : x)),
+                    })
+                  }
+                  error={error(`imei${i}-${j}`)}
+                />
+                <button
+                  type="button"
+                  aria-label={`Quitar IMEI ${j + 1}`}
+                  className="es-btn es-btn--plain es-btn--md mt-6"
+                  onClick={() => linea(i, { imeis: l.imeis.filter((_, k) => k !== j) })}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            {l.imeis.length < MAX_IMEIS ? (
+              <Button
+                variant="tinted"
+                size="sm"
+                icon="plus"
+                className="self-start"
+                onClick={() => linea(i, { imeis: [...l.imeis, ""] })}
+              >
+                {l.imeis.length ? "Agregar otro IMEI" : "Agregar IMEI"}
+              </Button>
+            ) : null}
+            {l.productoId ? null : (
+              <div className="flex flex-col gap-3 rounded-md bg-surface-sunken p-3">
+                <div className="footnote text-ink-secondary">
+                  Producto nuevo: al registrar la venta se agrega al catálogo con este precio y garantía.
+                </div>
+                <TextField
+                  className="max-w-none"
+                  outlined
+                  label="Categoría"
+                  placeholder="Ej: Accesorios"
+                  list="categorias-catalogo"
+                  autoComplete="off"
+                  value={l.categoria}
+                  onChange={(e) => linea(i, { categoria: e.target.value })}
+                  error={error(`categoria${i}`)}
+                />
+                <TextField
+                  className="max-w-none"
+                  outlined
+                  label="Marca"
+                  placeholder="Opcional"
+                  hint="Si la dejas vacía, queda como Genérica."
+                  list="marcas-catalogo"
+                  autoComplete="off"
+                  value={l.marca}
+                  onChange={(e) => linea(i, { marca: e.target.value })}
+                />
+              </div>
+            )}
             <div className="grid grid-cols-[88px_1fr] gap-3">
               <TextField
                 className="max-w-none"
@@ -152,6 +255,15 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
                 error={error(`precio${i}`)}
               />
             </div>
+            <TextField
+              className="max-w-none"
+              label="Garantía en meses"
+              placeholder="Opcional, por ejemplo 12"
+              inputMode="numeric"
+              value={l.garantia ? String(l.garantia) : ""}
+              onChange={(e) => linea(i, { garantia: Math.min(soloNumero(e.target.value), 999) })}
+              error={error(`garantia${i}`)}
+            />
             <div className="flex items-center justify-between">
               <Button
                 variant="plain"
@@ -198,7 +310,7 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
                   className="callout min-h-11 cursor-pointer px-4 py-2.5 text-left font-semibold text-accent-text active:bg-surface-hover"
                   onClick={() => agregar()}
                 >
-                  Agregar «{busca.trim()}» sin catálogo
+                  Agregar «{busca.trim()}» como producto nuevo
                 </button>
               </div>
             ) : null}

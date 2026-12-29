@@ -1,6 +1,16 @@
 import { ACREEDORES, ELEX, ACREEDOR } from "./contratos";
-import { cop } from "./formato";
-import type { Acreedor, LineaVenta, MedioPago, TipoDocumento, Venta, VentaNueva } from "./types";
+import { cop, fecha } from "./formato";
+import type {
+  Acreedor,
+  Categoria,
+  LineaVenta,
+  Marca,
+  MedioPago,
+  Producto,
+  TipoDocumento,
+  Venta,
+  VentaNueva,
+} from "./types";
 
 // Reglas de las ventas que comparten el formulario, el comprobante, el registro
 // y el servidor. El comprobante es interno: no reemplaza la factura electrónica
@@ -9,6 +19,8 @@ import type { Acreedor, LineaVenta, MedioPago, TipoDocumento, Venta, VentaNueva 
 /** Los precios incluyen IVA; la tarifa se guarda con cada venta. */
 export const IVA = 19;
 export const MAX_LINEAS = 20;
+export const MAX_IMEIS = 40; // por línea
+export const MAX_GARANTIA = 60; // meses
 /** Todas las ventas las hace ELEX COMPANY SAS; no se elige en el formulario. */
 export const EMISOR: Acreedor = "elex";
 
@@ -76,11 +88,27 @@ export function estadoVenta(v: Pick<Venta, "anulada" | "electronica">): EstadoVe
   return ({ no: "vendida", pendiente: "porfacturar", emitida: "facturada" } as const)[v.electronica];
 }
 
+/** Último día de garantía: el mismo día, `meses` después; si ese mes es más corto, su último día. */
+export function garantiaHasta(desde: string, meses: number): Date {
+  const d = new Date(desde);
+  const ultimo = new Date(d.getFullYear(), d.getMonth() + meses + 1, 0).getDate();
+  return new Date(d.getFullYear(), d.getMonth() + meses, Math.min(d.getDate(), ultimo));
+}
+
+/** "Garantía: 12 meses, hasta el 28 dic 2027" · vacío si no se definió. */
+export const textoGarantia = (l: Pick<LineaVenta, "garantia">, desde: string) =>
+  l.garantia
+    ? `Garantía: ${l.garantia} ${l.garantia === 1 ? "mes" : "meses"}, hasta el ${fecha(garantiaHasta(desde, l.garantia).toISOString())}`
+    : "";
+
 /** Mensaje de WhatsApp para el cliente. */
 export const resumenVenta = (v: Venta) =>
   [
     `Comprobante de venta ${numeroVenta(v)} · Esgode`,
-    ...v.lineas.map((l) => `${l.cantidad} × ${l.descripcion}: ${cop(valorLinea(l))}`),
+    ...v.lineas.flatMap((l) => [
+      `${l.cantidad} × ${l.descripcion}: ${cop(valorLinea(l))}`,
+      ...(l.garantia ? [textoGarantia(l, v.creadoEn)] : []),
+    ]),
     `Total: ${cop(v.total)} (IVA incluido)`,
     "Gracias por tu compra.",
   ].join("\n");
@@ -92,10 +120,19 @@ const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Errores por campo; cada uno dice cómo corregirlo. Los de una línea llevan su posición: `precio0`. */
 export function erroresVenta(v: VentaNueva): Record<string, string> {
   const e: Record<string, string> = {};
+  const vistos = new Set<string>();
   if (!v.lineas.length) e.lineas = "Agrega al menos un producto.";
   v.lineas.forEach((l, i) => {
     if (!l.descripcion) e[`descripcion${i}`] = "Escribe el producto.";
+    if (!l.productoId && !l.categoria) e[`categoria${i}`] = "Escribe la categoría para agregarlo al catálogo.";
+    l.imeis.forEach((imei, j) => {
+      if (!imei) return;
+      if (imei.length !== 15) e[`imei${i}-${j}`] = "El IMEI tiene 15 dígitos.";
+      else if (vistos.has(imei)) e[`imei${i}-${j}`] = "Este IMEI está repetido en la venta.";
+      vistos.add(imei);
+    });
     if (!(l.cantidad >= 1 && l.cantidad <= 999)) e[`cantidad${i}`] = "Entre 1 y 999.";
+    if (l.garantia > MAX_GARANTIA) e[`garantia${i}`] = `Hasta ${MAX_GARANTIA} meses.`;
     if (!(l.precio >= 1)) e[`precio${i}`] = "Escribe el precio en pesos.";
   });
   if (v.cliente.nombre.length < 3) e.nombre = "Escribe el nombre del cliente.";
@@ -137,6 +174,13 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
       productoId: l?.productoId ? texto(l.productoId, 60) : null,
       descripcion: texto(l?.descripcion, 120),
       detalle: texto(l?.detalle, 80),
+      // Los vacíos se conservan para que los errores apunten al campo correcto; no se guardan.
+      imeis: (Array.isArray(l?.imeis) ? l.imeis : [])
+        .slice(0, MAX_IMEIS)
+        .map((x) => texto(x, 30).replace(/[^0-9]/g, "")),
+      categoria: texto(l?.categoria, 80),
+      marca: texto(l?.marca, 80),
+      garantia: entero(l?.garantia, 999),
       cantidad: entero(l?.cantidad, 9999),
       precio: entero(l?.precio, 999_999_999),
     })),
@@ -144,4 +188,62 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
     notas: texto(v?.notas, 300),
     electronica: v?.electronica === true,
   };
+}
+
+/* ---------- Catálogo ---------- */
+
+const MARCA_GENERICA = "Genérica";
+/** Para comparar nombres sin tildes, mayúsculas ni espacios de más. */
+const clave = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().replace(/\s+/g, " ");
+
+export interface Catalogo {
+  categorias: Categoria[];
+  marcas: Marca[];
+  productos: Pick<Producto, "id" | "categoriaId" | "marcaId" | "nombre">[];
+}
+
+/**
+ * Busca en el catálogo los productos escritos a mano y dice qué hay que crear
+ * (categoría, marca o producto) para los que no están. Devuelve las líneas
+ * como se guardan en la venta.
+ */
+export function resolverCatalogo(lineas: VentaNueva["lineas"], catalogo: Catalogo, nuevoId: () => string) {
+  const nuevos = {
+    categorias: [] as Categoria[],
+    marcas: [] as Marca[],
+    productos: [] as (Catalogo["productos"][number] & { precio: number; garantia: number })[],
+  };
+  const guardadas = lineas.map(({ categoria, marca, ...l }): LineaVenta => {
+    const linea = { ...l, imeis: l.imeis.filter(Boolean) };
+    if (l.productoId) return linea;
+
+    let c = [...catalogo.categorias, ...nuevos.categorias].find((x) => clave(x.nombre) === clave(categoria));
+    if (!c) nuevos.categorias.push((c = { id: nuevoId(), nombre: categoria }));
+    const categoriaId = c.id;
+
+    const nombreMarca = marca || MARCA_GENERICA;
+    let m = [...catalogo.marcas, ...nuevos.marcas].find(
+      (x) => x.categoriaId === categoriaId && clave(x.nombre) === clave(nombreMarca),
+    );
+    if (!m) nuevos.marcas.push((m = { id: nuevoId(), categoriaId, nombre: nombreMarca }));
+    const marcaId = m.id;
+
+    // «Apple Cargador» con marca Apple queda como «Cargador»: el catálogo muestra la marca aparte.
+    const conMarca = clave(l.descripcion).startsWith(clave(nombreMarca) + " ");
+    const nombre = ((conMarca && l.descripcion.slice(nombreMarca.length).trim()) || l.descripcion).slice(0, 80);
+    let p = [...catalogo.productos, ...nuevos.productos].find(
+      (x) => x.marcaId === marcaId && clave(x.nombre) === clave(nombre),
+    );
+    if (!p) {
+      const nuevo = { id: nuevoId(), categoriaId, marcaId, nombre, precio: l.precio, garantia: l.garantia };
+      nuevos.productos.push(nuevo);
+      p = nuevo;
+    }
+    return {
+      ...linea,
+      productoId: p.id,
+      descripcion: marca && !conMarca ? `${m.nombre} ${l.descripcion}` : l.descripcion,
+    };
+  });
+  return { lineas: guardadas, nuevos };
 }

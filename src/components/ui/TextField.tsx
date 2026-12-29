@@ -23,6 +23,8 @@ export interface TextFieldProps {
   name?: string;
   autoComplete?: string;
   inputMode?: HTMLAttributes<HTMLInputElement>["inputMode"];
+  /** Id de un <datalist> con sugerencias. */
+  list?: string;
   className?: string;
 }
 
@@ -63,6 +65,7 @@ export function TextField(props: TextFieldProps) {
           disabled={props.disabled}
           autoComplete={props.autoComplete}
           inputMode={props.inputMode}
+          list={props.list}
           aria-label={props.label ? undefined : props.placeholder}
           aria-invalid={props.error ? true : undefined}
           aria-describedby={nota ? `${id}-hint` : undefined}

@@ -14,8 +14,8 @@ export type Valores = Record<string, string | boolean>;
 export interface Campo {
   clave: string;
   etiqueta: string;
-  /** texto · dinero (pesos, guarda solo dígitos) · opcion (chips) · interruptor */
-  tipo: "texto" | "dinero" | "opcion" | "interruptor";
+  /** texto · numero (entero corto) · dinero (pesos, guarda solo dígitos) · opcion (chips) · interruptor */
+  tipo: "texto" | "numero" | "dinero" | "opcion" | "interruptor";
   opciones?: { valor: string; etiqueta: string }[];
   /** Se elige al crear y luego queda fijo. */
   soloAlCrear?: boolean;
@@ -241,7 +241,7 @@ function Formulario<Fila extends { id: string }>(
             outlined
             label={c.etiqueta}
             placeholder={c.placeholder}
-            inputMode={c.tipo === "dinero" ? "numeric" : undefined}
+            inputMode={c.tipo === "dinero" || c.tipo === "numero" ? "numeric" : undefined}
             value={c.tipo === "dinero" ? (texto ? cop(Number(texto)) : "") : texto}
             onChange={(e) =>
               cambiar(
@@ -251,7 +251,9 @@ function Formulario<Fila extends { id: string }>(
                       .replace(/[^0-9]/g, "")
                       .replace(/^0+/, "")
                       .slice(0, 10)
-                  : e.target.value,
+                  : c.tipo === "numero"
+                    ? e.target.value.replace(/[^0-9]/g, "").slice(0, 3)
+                    : e.target.value,
               )
             }
             hint={c.ayuda}

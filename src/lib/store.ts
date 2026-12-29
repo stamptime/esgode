@@ -37,7 +37,8 @@ function publicar(cambios: Partial<Estado>) {
   oyentes.forEach((avisar) => avisar());
 }
 
-function refrescar(): Promise<void> {
+/** Vuelve a leer los datos del servidor, p. ej. si una venta agregó productos al catálogo. */
+export function refrescar(): Promise<void> {
   cargando ??= servidor
     .obtenerEstado()
     .then((r) =>

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui";
 import { cop } from "@/lib/formato";
 import { nombreDe } from "@/lib/formato";
 import { actualizarProducto, crearProducto, eliminarProducto, useStore } from "@/lib/store";
+import { MAX_GARANTIA } from "@/lib/ventas";
 import type { Producto } from "@/lib/types";
 
 export default function ProductosPage() {
@@ -30,6 +31,11 @@ export default function ProductosPage() {
         { key: "marca", label: "Marca", render: (p) => nombreDe(marcas, p.marcaId) },
         { key: "categoria", label: "Categoría", render: (p) => nombreDe(categorias, p.categoriaId) },
         { key: "precio", label: "Precio", align: "right", mono: true, render: (p) => cop(p.precio) },
+        {
+          key: "garantia",
+          label: "Garantía",
+          render: (p) => (p.garantia ? `${p.garantia} ${p.garantia === 1 ? "mes" : "meses"}` : "—"),
+        },
         {
           key: "activo",
           label: "Estado",
@@ -67,12 +73,20 @@ export default function ProductosPage() {
           placeholder: "$ 0",
           ayuda: "Precio de venta sin descuentos.",
         },
+        {
+          clave: "garantia",
+          etiqueta: "Garantía en meses",
+          tipo: "numero",
+          placeholder: "Ej: 12",
+          ayuda: "Se propone al vender y se puede cambiar en cada venta.",
+        },
         { clave: "activo", etiqueta: "Producto visible en la calculadora", tipo: "interruptor" },
       ]}
       valoresDe={(p) => ({
         nombre: p?.nombre ?? "",
         marcaId: p?.marcaId ?? marcas[0]?.id ?? "",
         precio: p ? String(p.precio) : "",
+        garantia: p?.garantia ? String(p.garantia) : "",
         activo: p?.activo ?? true,
       })}
       validar={(v, actual) => {
@@ -83,6 +97,7 @@ export default function ProductosPage() {
           errores.nombre = "Ese producto ya existe en la marca; escribe otro nombre.";
         if (!v.marcaId) errores.marcaId = "Elige la marca del producto.";
         if (!(Number(v.precio) > 0)) errores.precio = "Escribe el precio en pesos, por ejemplo $ 1.899.900.";
+        if (Number(v.garantia) > MAX_GARANTIA) errores.garantia = `Escribe hasta ${MAX_GARANTIA} meses.`;
         return errores;
       }}
       guardar={(v, actual) => {
@@ -92,6 +107,7 @@ export default function ProductosPage() {
           marcaId,
           precio: Number(v.precio),
           activo: v.activo === true,
+          garantia: Number(v.garantia),
         };
         if (!actual) return crearProducto(datos);
         return actualizarProducto(actual.id, datos);

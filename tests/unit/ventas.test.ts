@@ -1,10 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { erroresVenta, estadoVenta, limpiarVenta, numeroVenta, totalesVenta } from "@/lib/ventas";
-import type { VentaNueva } from "@/lib/types";
+import {
+  erroresVenta,
+  garantiaHasta,
+  textoGarantia,
+  estadoVenta,
+  limpiarVenta,
+  numeroVenta,
+  resolverCatalogo,
+  totalesVenta,
+} from "@/lib/ventas";
+import type { LineaNueva, VentaNueva } from "@/lib/types";
+
+const linea = (parche: Partial<LineaNueva> = {}): LineaNueva => ({
+  productoId: null,
+  descripcion: "Cargador",
+  detalle: "",
+  imeis: [],
+  garantia: 0,
+  categoria: "Accesorios",
+  marca: "",
+  cantidad: 2,
+  precio: 59_500,
+  ...parche,
+});
 
 const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
   cliente: { nombre: "Laura Pérez", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
-  lineas: [{ productoId: null, descripcion: "Cargador", detalle: "", cantidad: 2, precio: 59_500 }],
+  lineas: [linea()],
   medio: "efectivo",
   notas: "",
   electronica: false,
@@ -43,8 +65,13 @@ describe("validación", () => {
   });
   it("exige productos, cantidad y precio", () => {
     expect(Object.keys(erroresVenta(venta({ lineas: [] })))).toEqual(["lineas"]);
-    const l = { productoId: null, descripcion: "", detalle: "", cantidad: 0, precio: 0 };
-    expect(Object.keys(erroresVenta(venta({ lineas: [l] })))).toEqual(["descripcion0", "cantidad0", "precio0"]);
+    const l = linea({ descripcion: "", categoria: "", cantidad: 0, precio: 0 });
+    expect(Object.keys(erroresVenta(venta({ lineas: [l] })))).toEqual([
+      "descripcion0",
+      "categoria0",
+      "cantidad0",
+      "precio0",
+    ]);
   });
   it("limpia lo que llega con otra forma sin dejar pasar valores negativos", () => {
     const sucia = {
@@ -53,6 +80,68 @@ describe("validación", () => {
     } as unknown as VentaNueva;
     const v = limpiarVenta(sucia);
     expect(v.electronica).toBe(false);
-    expect(v.lineas[0]).toEqual({ productoId: null, descripcion: "Cable", detalle: "", cantidad: 0, precio: 0 });
+    expect(v.lineas[0]).toEqual(linea({ descripcion: "Cable", categoria: "", cantidad: 0, precio: 0 }));
+  });
+});
+
+describe("IMEI", () => {
+  const A = "351234567890123";
+  it("acepta varios por producto y no exige los vacíos", () => {
+    expect(erroresVenta(venta({ lineas: [linea({ imeis: [A, "", "351234567890124"] })] }))).toEqual({});
+  });
+  it("señala el campo incompleto o repetido, también entre productos", () => {
+    const v = venta({ lineas: [linea({ imeis: ["", "123"] }), linea({ imeis: [A] }), linea({ imeis: [A] })] });
+    expect(Object.keys(erroresVenta(v))).toEqual(["imei0-1", "imei2-0"]);
+  });
+});
+
+describe("productos que no están en el catálogo", () => {
+  const catalogo = {
+    categorias: [{ id: "cel", nombre: "Teléfonos" }],
+    marcas: [{ id: "ap", categoriaId: "cel", nombre: "Apple" }],
+    productos: [{ id: "ip15", categoriaId: "cel", marcaId: "ap", nombre: "iPhone 15" }],
+  };
+  const ids = () => {
+    let n = 0;
+    return () => `n${++n}`;
+  };
+  it("crea categoría, marca y producto una sola vez aunque se repita en la venta", () => {
+    const r = resolverCatalogo([linea({ garantia: 6 }), linea({ descripcion: "cargador " })], catalogo, ids());
+    expect(r.nuevos.categorias.map((c) => c.nombre)).toEqual(["Accesorios"]);
+    expect(r.nuevos.marcas.map((m) => m.nombre)).toEqual(["Genérica"]);
+    expect(r.nuevos.productos).toEqual([
+      { id: "n3", categoriaId: "n1", marcaId: "n2", nombre: "Cargador", precio: 59_500, garantia: 6 },
+    ]);
+    expect(r.lineas.map((l) => l.productoId)).toEqual(["n3", "n3"]);
+  });
+  it("reconoce uno que ya existe sin importar tildes, mayúsculas ni la marca en el nombre", () => {
+    const l = linea({ descripcion: "APPLE iphone 15", categoria: "telefonos", marca: "apple", imeis: ["", "1"] });
+    const r = resolverCatalogo([l], catalogo, ids());
+    expect(r.nuevos).toEqual({ categorias: [], marcas: [], productos: [] });
+    expect(r.lineas[0]).toMatchObject({ productoId: "ip15", descripcion: "APPLE iphone 15", imeis: ["1"] });
+  });
+  it("los del catálogo no crean nada y la línea guardada no lleva categoría ni marca", () => {
+    const r = resolverCatalogo([linea({ productoId: "ip15" })], catalogo, ids());
+    expect(r.nuevos.productos).toEqual([]);
+    expect(r.lineas[0]).not.toHaveProperty("categoria");
+  });
+});
+
+describe("garantía", () => {
+  const dia = (d: Date) => [d.getFullYear(), d.getMonth() + 1, d.getDate()];
+  it("vence el mismo día; si el mes es más corto, su último día", () => {
+    expect(dia(garantiaHasta("2026-12-28T17:00:00.000Z", 12))).toEqual([2027, 12, 28]);
+    expect(dia(garantiaHasta("2027-01-31T17:00:00.000Z", 1))).toEqual([2027, 2, 28]);
+    expect(dia(garantiaHasta("2026-08-31T17:00:00.000Z", 6))).toEqual([2027, 2, 28]);
+  });
+  it("el comprobante la escribe en singular o plural y no menciona la que no se definió", () => {
+    const en = "2026-12-28T17:00:00.000Z";
+    expect(textoGarantia({ garantia: 1 }, en)).toBe("Garantía: 1 mes, hasta el 28 ene 2027");
+    expect(textoGarantia({ garantia: 12 }, en)).toBe("Garantía: 12 meses, hasta el 28 dic 2027");
+    expect(textoGarantia({}, en)).toBe("");
+  });
+  it("es opcional y tiene un máximo", () => {
+    expect(erroresVenta(venta({ lineas: [linea()] }))).toEqual({});
+    expect(Object.keys(erroresVenta(venta({ lineas: [linea({ garantia: 61 })] })))).toEqual(["garantia0"]);
   });
 });

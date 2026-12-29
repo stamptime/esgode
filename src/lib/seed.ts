@@ -24,7 +24,7 @@ export const FINANCIERAS: Financiera[] = [
   { id: "fc", nombre: "FinanCasanare" },
 ];
 
-export const PRODUCTOS: Producto[] = [
+export const PRODUCTOS: Omit<Producto, "garantia">[] = [
   {
     id: "p-a55",
     categoriaId: "cel",

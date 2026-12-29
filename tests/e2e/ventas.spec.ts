@@ -5,6 +5,7 @@ import { entrar, nombrePrueba } from "./ayudas";
 
 test("venta con factura electrónica, de la caja al registro", async ({ browser }) => {
   const nombre = nombrePrueba("Venta Laura");
+  const producto = nombrePrueba("Cargador");
   const staff = await entrar(browser, "staff");
   await staff.goto("/calculadora");
   await staff.getByRole("button", { name: /Cuenta de/ }).click();
@@ -13,10 +14,16 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
 
   await registrar.click();
   await expect(staff.getByText("Agrega al menos un producto.")).toBeVisible();
-  await staff.getByLabel("Agregar producto").fill("Cargador de prueba");
-  await staff.getByRole("button", { name: "Agregar «Cargador de prueba» sin catálogo" }).click();
+  await staff.getByLabel("Agregar producto").fill(producto);
+  await staff.getByRole("button", { name: /como producto nuevo/ }).click();
+  await staff.getByRole("combobox", { name: "Categoría" }).fill(nombrePrueba("Categoría"));
+  for (const [i, imei] of ["351234567890123", "351234567890124"].entries()) {
+    await staff.getByRole("button", { name: /Agregar (otro )?IMEI/ }).click();
+    await staff.getByLabel(`IMEI ${i + 1}`, { exact: true }).fill(imei);
+  }
   await staff.getByLabel("Cantidad", { exact: true }).fill("2");
   await staff.getByLabel("Precio por unidad").fill("59500");
+  await staff.getByLabel("Garantía en meses").fill("6");
   await staff.getByLabel("Nombre o razón social").fill(nombre);
   await staff.getByRole("checkbox", { name: /requiere factura electrónica/ }).click();
   await registrar.click();
@@ -29,14 +36,32 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   const hoja = staff.getByRole("article", { name: /Comprobante de venta ELEX-/ });
   await expect(hoja).toContainText("$ 119.000");
   await expect(hoja).toContainText("$ 19.000");
+  await expect(hoja).toContainText("IMEI: 351234567890123, 351234567890124");
+  await expect(hoja).toContainText(/Garantía: 6 meses, hasta el \d+ \w{3} \d{4}/);
   await expect(hoja).toContainText("no reemplaza la factura electrónica");
   await staff.getByRole("button", { name: "Imprimir o guardar PDF" }).click();
   expect(await staff.evaluate(() => (window as unknown as { impresiones: number }).impresiones)).toBe(1);
+  // El producto ya se puede elegir del catálogo en la siguiente venta.
+  await staff.getByRole("link", { name: "Volver a ventas" }).click();
+  await staff.getByRole("link", { name: "Nueva venta" }).click();
+  await expect(staff.getByLabel("Nombre o razón social")).toHaveValue("");
+  await expect(registrar).toBeEnabled();
+  await staff.getByLabel("Agregar producto").fill(producto);
+  await expect(staff.getByRole("button", { name: /Genérica Cargador/ })).toContainText("$ 59.500");
+  await staff.getByRole("button", { name: /Genérica Cargador/ }).click();
+  await expect(staff.getByLabel("Garantía en meses")).toHaveValue("6");
   await staff.context().close();
 
   const admin = await entrar(browser, "admin");
+  // Administración cambia la garantía del producto en el catálogo.
+  await admin.goto("/admin/productos");
+  await admin.getByPlaceholder("Buscar producto o marca").fill(producto);
+  await admin.getByRole("textbox", { name: "Garantía en meses" }).fill("12");
+  await admin.getByRole("button", { name: "Guardar producto" }).click();
+  await expect(admin.getByRole("row", { name: /Cargador/ })).toContainText("12 meses");
+
   await admin.goto("/admin/ventas");
-  await admin.getByPlaceholder("Buscar por número, cliente o documento").fill(nombre);
+  await admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI").fill("351234567890124");
   await admin.getByRole("row", { name: new RegExp("Venta Laura") }).click();
   const detalle = admin.getByRole("complementary", { name: "Detalle de la venta" });
   await detalle.getByLabel("Número de la factura electrónica").fill("FE-100");

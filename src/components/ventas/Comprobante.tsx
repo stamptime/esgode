@@ -6,6 +6,7 @@ import {
   documentoCliente,
   nombreMedio,
   numeroVenta,
+  textoGarantia,
   totalesVenta,
   valorLinea,
 } from "@/lib/ventas";
@@ -68,6 +69,8 @@ export function Comprobante({ venta: v }: { venta: Venta }) {
               <td>
                 {l.descripcion}
                 {l.detalle ? <small>{l.detalle}</small> : null}
+                {l.imeis?.length ? <small>IMEI: {l.imeis.join(", ")}</small> : null}
+                {l.garantia ? <small>{textoGarantia(l, v.creadoEn)}</small> : null}
               </td>
               <td className="num">{l.cantidad}</td>
               <td className="num">{cop(l.precio)}</td>

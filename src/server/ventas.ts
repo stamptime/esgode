@@ -1,7 +1,8 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import type { Venta, VentaNueva } from "@/lib/types";
-import { EMISOR, IVA, erroresVenta, limpiarVenta, totalesVenta } from "@/lib/ventas";
+import { EMISOR, IVA, erroresVenta, limpiarVenta, resolverCatalogo, totalesVenta, type Catalogo } from "@/lib/ventas";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 
@@ -41,25 +42,47 @@ export async function listarVentas(): Promise<RespuestaVentas> {
   });
 }
 
-/** Registra la venta y le asigna número. `id` lo genera el formulario: si la respuesta se pierde y se reintenta, no se duplica. */
+/** Registra la venta, le asigna número y agrega al catálogo los productos que no estaban. `id` lo genera el formulario: si la respuesta se pierde y se reintenta, no se duplica. */
 export async function crearVenta(id: string, datos: VentaNueva): Promise<RespuestaVenta> {
   return conSesion(false, async (u) => {
     if (!/^[0-9a-f-]{36}$/.test(String(id))) throw new Invalido("Recarga la página y vuelve a intentar.");
     const v = limpiarVenta(datos);
     const [error] = Object.values(erroresVenta(v));
     if (error) throw new Invalido(error);
+    // Reintento de una venta que sí quedó registrada: se devuelve esa, sin tocar el catálogo.
+    if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leer(id) };
     const { total } = totalesVenta(v.lineas);
+    const [categorias, marcas, productos] = await sql.transaction(
+      [
+        sql`select id, nombre from categorias order by orden`,
+        sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
+        sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre from productos order by orden`,
+      ],
+      { readOnly: true },
+    );
+    const { lineas, nuevos } = resolverCatalogo(v.lineas, { categorias, marcas, productos } as Catalogo, randomUUID);
     for (let intento = 0; ; intento++) {
       try {
         // El año es el de Colombia: el servidor corre en UTC.
-        await sql`
+        // Los productos nuevos y la venta se guardan juntos, o ninguno.
+        await sql.transaction([
+          ...nuevos.categorias.map((c) => sql`insert into categorias (id, nombre) values (${c.id}, ${c.nombre})`),
+          ...nuevos.marcas.map(
+            (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
+          ),
+          ...nuevos.productos.map(
+            (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia)
+              values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia})`,
+          ),
+          sql`
           insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id)
           select ${id}, ${EMISOR}, a.anio,
             (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
-            ${JSON.stringify(v.cliente)}::jsonb, ${JSON.stringify(v.lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
+            ${JSON.stringify(v.cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
             ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
-          on conflict (id) do nothing`;
+          on conflict (id) do nothing`,
+        ]);
         break;
       } catch (e) {
         // Dos ventas a la vez tomaron el mismo número: se intenta con el siguiente.

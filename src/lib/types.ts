@@ -34,6 +34,7 @@ export interface Producto {
   nombre: string;
   precio: number; // pesos, sin decimales
   activo: boolean; // solo los activos aparecen en la calculadora
+  garantia: number; // meses que se proponen al venderlo; 0 sin definir
 }
 
 // Unicidad: una Tasa por (categoriaId, marcaId, financieraId).
@@ -187,9 +188,19 @@ export type MedioPago = "efectivo" | "transferencia" | "tarjeta" | "credito";
 export interface LineaVenta {
   productoId: string | null; // null si no está en el catálogo
   descripcion: string; // copia del nombre: el comprobante no cambia si cambia el catálogo
-  detalle: string; // serial, IMEI, color…
+  detalle: string; // serial, color…
+  imeis?: string[]; // sin él en las ventas anteriores a este campo
+  garantia?: number; // meses; 0 o sin él, el comprobante no la menciona
   cantidad: number;
   precio: number; // pesos por unidad, con IVA incluido
+}
+
+/** Línea del formulario: si el producto no está en el catálogo, lleva con qué categoría y marca crearlo. */
+export interface LineaNueva extends LineaVenta {
+  imeis: string[];
+  garantia: number;
+  categoria: string;
+  marca: string;
 }
 
 /** Lo que el asesor llena en el formulario. */
@@ -202,14 +213,15 @@ export interface VentaNueva {
     cel: string;
     dir: string;
   };
-  lineas: LineaVenta[];
+  lineas: LineaNueva[];
   medio: MedioPago;
   notas: string;
   electronica: boolean; // el cliente pidió factura electrónica
 }
 
 /** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
-export interface Venta extends Omit<VentaNueva, "electronica"> {
+export interface Venta extends Omit<VentaNueva, "electronica" | "lineas"> {
+  lineas: LineaVenta[];
   id: string;
   emisor: Acreedor; // siempre ELEX en las ventas nuevas
   anio: number;
