@@ -18,14 +18,17 @@ import { Button, TextField } from "@/components/ui";
 import { categoriaEquipoDe } from "@/lib/contratos";
 import { cop, nombreDe } from "@/lib/formato";
 import {
-  ATRIBUTOS,
+  MAX_ATRIBUTOS,
   MAX_VARIANTES,
   TIPOS,
+  atributosConocidos,
   combinaciones,
   erroresProducto,
+  limpiarAtributo,
   limpiarProducto,
   nombreCompleto,
   nombreVariante,
+  yaEsta,
 } from "@/lib/inventario";
 import { INVENTARIO } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
@@ -81,12 +84,26 @@ function Formulario({
   const [hay, setHay] = useState(false);
   const [identifica, setIdentifica] = useState<Identifica>(conImei(categoriaId) ? "imei" : "");
   const [elegidos, setElegidos] = useState<Record<string, string[]>>({});
+  const [propios, setPropios] = useState<string[]>([]); // tipos de variante escritos aquí
   const [filas, setFilas] = useState<Record<string, Fila>>({});
   const [componentes, setComponentes] = useState<{ varianteId: string; cantidad: number }[]>([]);
   const [intentado, setIntentado] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState("");
 
+  const conocidos = atributosConocidos(variantes ?? []);
+  const tipos = [
+    ...conocidos,
+    ...propios
+      .filter(
+        (n) =>
+          !yaEsta(
+            conocidos.map((a) => a.nombre),
+            n,
+          ),
+      )
+      .map((nombre) => ({ nombre, valores: [] })),
+  ];
   const lista = combinaciones(Object.entries(elegidos).map(([n, valores]) => ({ nombre: n, valores })));
   const fila = (n: string) => filas[n] ?? FILA;
   const cambiar = (n: string, parche: Partial<Fila>) =>
@@ -112,6 +129,8 @@ function Formulario({
 
   async function crear() {
     setIntentado(true);
+    if (Object.values(elegidos).filter((l) => l.length).length > MAX_ATRIBUTOS)
+      return setFallo(`Usa hasta ${MAX_ATRIBUTOS} tipos de variante en un producto.`);
     if (lista.length > MAX_VARIANTES) return setFallo(`Son demasiadas combinaciones; el máximo es ${MAX_VARIANTES}.`);
     if (Object.keys(errores).length) return setFallo("Revisa los campos marcados.");
     setOcupado(true);
@@ -269,15 +288,29 @@ function Formulario({
             <div className="callout text-ink-secondary">
               Toca las que tengas; se arma una variante por cada combinación. Si solo hay una, sigue sin elegir.
             </div>
-            {ATRIBUTOS.map((a) => (
+            {tipos.map((a) => (
               <Atributo
                 key={a.nombre}
+                abierto={propios.includes(a.nombre)}
                 nombre={a.nombre}
                 sugeridos={a.valores}
                 valor={elegidos[a.nombre] ?? []}
                 onChange={(v) => setElegidos((p) => ({ ...p, [a.nombre]: v }))}
               />
             ))}
+            <Agregar
+              label="Otro tipo de variante"
+              placeholder="Material, talla, región…"
+              hint="Al guardar el producto, el tipo y sus valores quedan para los siguientes."
+              onAgregar={(x) => {
+                const nombre =
+                  yaEsta(
+                    tipos.map((a) => a.nombre),
+                    x,
+                  ) ?? x;
+                setPropios((p) => (p.includes(nombre) ? p : [...p, nombre]));
+              }}
+            />
           </section>
 
           <section className="flex flex-col gap-3">
@@ -383,16 +416,17 @@ function Formulario({
   );
 }
 
-function Atributo(props: { nombre: string; sugeridos: string[]; valor: string[]; onChange: (v: string[]) => void }) {
-  const [texto, setTexto] = useState("");
+function Atributo(props: {
+  nombre: string;
+  sugeridos: string[];
+  /** Recién creado: se abre para escribir sus valores. */
+  abierto: boolean;
+  valor: string[];
+  onChange: (v: string[]) => void;
+}) {
   const opciones = [...new Set([...props.sugeridos, ...props.valor])];
-  function agregar() {
-    const v = texto.trim().replace(/\s+/g, " ").slice(0, 40);
-    if (v && !props.valor.includes(v)) props.onChange([...props.valor, v]);
-    setTexto("");
-  }
   return (
-    <details className="es-card p-4" open={props.valor.length ? true : undefined}>
+    <details className="es-card p-4" open={props.valor.length || props.abierto ? true : undefined}>
       <summary className="headline cursor-pointer">
         {props.nombre}
         {props.valor.length ? <span className="callout text-ink-secondary"> · {props.valor.join(", ")}</span> : null}
@@ -408,25 +442,49 @@ function Atributo(props: { nombre: string; sugeridos: string[]; valor: string[];
             }
           />
         ) : null}
-        <form
-          className="flex items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            agregar();
+        <Agregar
+          label={`Otro valor de ${props.nombre.toLowerCase()}`}
+          onAgregar={(x) => {
+            // «negro» es el «Negro» que ya está: así se reusa y se filtra junto.
+            const v = yaEsta(opciones, x) ?? x;
+            if (!props.valor.includes(v)) props.onChange([...props.valor, v]);
           }}
-          onBlur={agregar}
-        >
-          <TextField
-            className="max-w-none min-w-0 flex-1"
-            label={`Otro valor de ${props.nombre.toLowerCase()}`}
-            value={texto}
-            onChange={(e) => setTexto(e.target.value)}
-          />
-          <Button type="submit" variant="tinted">
-            Agregar
-          </Button>
-        </form>
+        />
       </div>
     </details>
+  );
+}
+
+/** Campo con su botón; también agrega al salir de él, para no perder lo escrito. */
+function Agregar(props: { label: string; placeholder?: string; hint?: string; onAgregar: (texto: string) => void }) {
+  const [texto, setTexto] = useState("");
+  function agregar() {
+    const v = limpiarAtributo(texto);
+    if (v) props.onAgregar(v);
+    setTexto("");
+  }
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        agregar();
+      }}
+      onBlur={agregar}
+    >
+      <div className="flex items-end gap-2">
+        <TextField
+          className="max-w-none min-w-0 flex-1"
+          label={props.label}
+          placeholder={props.placeholder}
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+        />
+        <Button type="submit" variant="tinted">
+          Agregar
+        </Button>
+      </div>
+      {props.hint ? <div className="footnote text-ink-secondary">{props.hint}</div> : null}
+    </form>
   );
 }

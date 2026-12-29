@@ -366,7 +366,7 @@ function Formulario({
   const qe = sinTildes(buscaEquipo.trim());
   const productos = qe
     ? datos.productos
-        .filter((p) => p.activo && sinTildes(`${nombreDe(datos.marcas, p.marcaId)} ${p.nombre}`).includes(qe))
+        .filter((p) => p.seVende && sinTildes(`${nombreDe(datos.marcas, p.marcaId)} ${p.nombre}`).includes(qe))
         .slice(0, 5)
     : [];
 

@@ -299,7 +299,7 @@ export async function eliminarFinanciera(id: string) {
   });
 }
 
-type ProductoEditable = Omit<Producto, "id" | "tipo">;
+type ProductoEditable = Omit<Producto, "id" | "tipo" | "descontinuado" | "seVende">;
 
 function productoValido(p: ProductoEditable) {
   const precio = Number(p.precio);
@@ -341,6 +341,14 @@ export async function actualizarProducto(id: string, datos: ProductoEditable) {
       otrasCategoriasSql(id, otras),
       cubrirMarcasSql(),
     ]);
+  });
+}
+
+/** Descontinuado no recibe mercancía y se vende solo lo que queda; conserva su historia y se puede devolver. */
+export async function descontinuarProducto(id: string, si: boolean) {
+  return comoAdmin(async () => {
+    const filas = await sql`update productos set descontinuado = ${si === true} where id = ${String(id)} returning id`;
+    if (!filas.length) throw new Invalido("Ese producto ya no existe. Recarga la página.");
   });
 }
 

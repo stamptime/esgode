@@ -12,8 +12,11 @@ import {
   limpiarProducto,
   nombreVariante,
   salidasDeVenta,
+  atributosConocidos,
+  cumpleAtributos,
   separarSeriales,
   textoSeriales,
+  valoresDe,
 } from "@/lib/inventario";
 import type { ProductoNuevo, Variante } from "@/lib/types";
 
@@ -182,5 +185,33 @@ describe("producto nuevo", () => {
     const s = limpiarProducto({ ...base, tipo: "servicio" });
     expect([s.identifica, s.variantes.length, s.variantes[0].cantidad]).toEqual(["", 1, 0]);
     expect(Object.keys(erroresProducto(limpiarProducto({ ...base, tipo: "combo" })))).toEqual(["componentes"]);
+  });
+});
+
+describe("filtro por variante", () => {
+  const lista: { atributos: Record<string, string> }[] = [
+    { atributos: { Almacenamiento: "1 TB", Color: "Negro", Estado: "Usado" } },
+    { atributos: { Almacenamiento: "256 GB", Color: "negro", Estado: "Nuevo" } },
+    { atributos: { Almacenamiento: "64 GB", Color: "Burgundy" } },
+  ];
+  it("ofrece lo que hay, sin repetir y en orden", () => {
+    const [color, memoria, estado] = valoresDe(lista);
+    expect(color.valores.map((x) => x.nombre)).toEqual(["Negro", "Burgundy"]);
+    expect(memoria.valores.map((x) => x.nombre)).toEqual(["64 GB", "256 GB", "1 TB"]);
+    expect(estado.valores.map((x) => x.clave)).toEqual(["nuevo", "usado"]);
+  });
+  it("lo que se escribió en un producto se ofrece en los demás", () => {
+    const conocidos = atributosConocidos([...lista, { atributos: { Material: "Cuero" } }]);
+    const de = (n: string) => conocidos.find((a) => a.nombre === n)?.valores;
+    expect(de("Color")?.at(-1)).toBe("Burgundy");
+    expect(de("Color")?.filter((x) => x.toLowerCase() === "negro")).toEqual(["Negro"]);
+    expect(de("Material")).toEqual(["Cuero"]);
+  });
+  it("suma valores del mismo atributo y cruza los distintos", () => {
+    const cuantas = (e: Record<string, string[]>) => lista.filter((v) => cumpleAtributos(v, e)).length;
+    expect(cuantas({ Color: ["negro"] })).toBe(2);
+    expect(cuantas({ Color: ["negro", "burgundy"] })).toBe(3);
+    expect(cuantas({ Color: ["negro"], Estado: ["usado"] })).toBe(1);
+    expect(cuantas({ Estado: [] })).toBe(3);
   });
 });

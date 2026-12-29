@@ -54,6 +54,8 @@ export interface Producto {
   activo: boolean; // solo los activos aparecen en la calculadora
   garantia: number; // meses que se proponen al venderlo; 0 sin definir
   tipo: TipoProducto;
+  descontinuado: boolean; // ya no se pide; se vende lo que queda
+  seVende: boolean; // activo y, si está descontinuado, con unidades
 }
 
 /** Un servicio no lleva existencias; un combo descuenta las de sus componentes. */
@@ -79,7 +81,10 @@ export interface Variante {
   existencias: number;
   seriales: string[]; // los disponibles
   componentes: { varianteId: string; cantidad: number }[];
-  activa: boolean;
+  activa: boolean; // se puede vender hoy
+  habilitada: boolean; // el interruptor de la variante, aunque el producto no se venda
+  descontinuado: boolean;
+  atributos: Record<string, string>; // { Color: "Negro", Almacenamiento: "256 GB" }
   costo?: number | null; // promedio, solo llega a administración
 }
 

@@ -13,12 +13,22 @@ import {
   Stock,
   soloNumero,
   textoStock,
+  unidades,
 } from "@/components/inventario/piezas";
 import { Button, TextField, Toggle } from "@/components/ui";
 import { cop, fechaHora, verPrecio } from "@/lib/formato";
-import { ATRIBUTOS, MAX_IMEI_EQUIPO, MOTIVOS_BAJA, nombreCompleto, partesSerial, verSerial } from "@/lib/inventario";
+import {
+  MAX_IMEI_EQUIPO,
+  MOTIVOS_BAJA,
+  atributosConocidos,
+  limpiarAtributo,
+  nombreCompleto,
+  partesSerial,
+  verSerial,
+  yaEsta,
+} from "@/lib/inventario";
 import { INVENTARIO } from "@/lib/roles";
-import { useRequerirRol } from "@/lib/store";
+import { descontinuarProducto, useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
 import {
@@ -93,6 +103,17 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
       subtitulo={p.garantia ? `Garantía: ${p.garantia} meses` : undefined}
     >
       <Fallo texto={fallo} />
+      {p.descontinuado ? (
+        <div className="es-card callout px-4 py-3" role="status">
+          <strong>Descontinuado.</strong> No se le suma mercancía
+          {esProducto ? "; lo que queda se puede vender." : " y ya no se ofrece al vender."}
+        </div>
+      ) : null}
+      {esProducto && lista.length > 1 ? (
+        <div className="callout text-ink-secondary">
+          {lista.length} variantes · {unidades(lista.reduce((n, v) => n + v.existencias, 0))} en total
+        </div>
+      ) : null}
       {lista.map((v) => {
         const abierta = accion && "id" in accion && accion.id === v.id ? accion.tipo : null;
         const abrir = (tipo: "entrada" | "baja" | "editar") => setAccion(abierta === tipo ? null : { tipo, id: v.id });
@@ -104,7 +125,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
                 <span className="footnote text-ink-secondary">
                   {v.sku}
                   {v.codigo ? ` · ${v.codigo}` : ""}
-                  {v.activa ? "" : " · Inactivo"}
+                  {v.habilitada ? "" : " · Inactivo"}
                 </span>
               </div>
               <Stock v={v} />
@@ -140,9 +161,11 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             <div className="flex flex-wrap gap-2">
               {esProducto ? (
                 <>
-                  <Button variant="tinted" size="sm" onClick={() => abrir("entrada")}>
-                    Sumar
-                  </Button>
+                  {p.descontinuado ? null : (
+                    <Button variant="tinted" size="sm" onClick={() => abrir("entrada")}>
+                      Sumar
+                    </Button>
+                  )}
                   <Button variant="secondary" size="sm" onClick={() => abrir("baja")}>
                     Dar de baja
                   </Button>
@@ -164,12 +187,12 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
           <Button
             variant="tinted"
             icon="plus"
-            className="self-start"
+            className={p.descontinuado ? "hidden" : "self-start"}
             onClick={() => setAccion(accion?.tipo === "variante" ? null : { tipo: "variante" })}
           >
             Agregar variante
           </Button>
-          {accion?.tipo === "variante" ? <NuevaVariante p={p} hacer={hacer} /> : null}
+          {accion?.tipo === "variante" ? <NuevaVariante p={p} todas={variantes} hacer={hacer} /> : null}
           <LlevaIdentifica
             valor={p.identifica}
             onChange={(x) => {
@@ -178,6 +201,19 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             }}
           />
         </section>
+      ) : null}
+
+      {admin ? (
+        <Button
+          variant="secondary"
+          className="self-start"
+          onClick={() => {
+            setFallo("");
+            hacer(() => descontinuarProducto(id, !p.descontinuado)).catch((e: Error) => setFallo(e.message));
+          }}
+        >
+          {p.descontinuado ? "Volver a manejarlo" : "Descontinuar producto"}
+        </Button>
       ) : null}
 
       {esProducto ? (
@@ -355,7 +391,7 @@ function Editar({ v, admin, hacer }: { v: Variante; admin: boolean; hacer: Hacer
   const [codigo, setCodigo] = useState(v.codigo);
   const [minimo, setMinimo] = useState(v.minimo);
   const [precio, setPrecio] = useState(v.precio);
-  const [activa, setActiva] = useState(v.activa);
+  const [activa, setActiva] = useState(v.habilitada);
   return (
     <div className={PANEL}>
       <TextField
@@ -395,27 +431,73 @@ function Editar({ v, admin, hacer }: { v: Variante; admin: boolean; hacer: Hacer
   );
 }
 
-function NuevaVariante({ p, hacer }: { p: Variante; hacer: Hacer }) {
+function NuevaVariante({ p, todas, hacer }: { p: Variante; todas: Variante[]; hacer: Hacer }) {
+  const [otro, setOtro] = useState({ nombre: "", valor: "" });
+  const conocidos = atributosConocidos(todas);
   const [atributos, setAtributos] = useState<Record<string, string>>({});
   const [cantidad, setCantidad] = useState(0);
   const [seriales, setSeriales] = useState<string[]>([]);
   const [costo, setCosto] = useState(0);
   const [precio, setPrecio] = useState(0);
+  /** Con la escritura que ya se usa, para que «negro» no quede aparte de «Negro». */
+  function escritos() {
+    const nombre = limpiarAtributo(otro.nombre);
+    const todos =
+      nombre && otro.valor
+        ? {
+            ...atributos,
+            [yaEsta(
+              conocidos.map((a) => a.nombre),
+              nombre,
+            ) ?? nombre]: otro.valor,
+          }
+        : atributos;
+    return Object.fromEntries(
+      Object.entries(todos).map(([n, x]) => [
+        n,
+        yaEsta(conocidos.find((a) => a.nombre === n)?.valores ?? [], limpiarAtributo(x)) ?? limpiarAtributo(x),
+      ]),
+    );
+  }
   return (
     <div className="es-card flex flex-col gap-3 p-4" role="group" aria-label="Variante nueva">
       <div className="callout text-ink-secondary">
         Llena solo lo que la diferencia de las demás. Si aún no hay unidades, deja la cantidad vacía.
       </div>
-      {ATRIBUTOS.map((a) => (
-        <TextField
-          key={a.nombre}
-          className="max-w-none"
-          label={a.nombre}
-          placeholder={a.valores.slice(0, 3).join(", ")}
-          value={atributos[a.nombre] ?? ""}
-          onChange={(e) => setAtributos((x) => ({ ...x, [a.nombre]: e.target.value }))}
-        />
+      {conocidos.map((a, i) => (
+        <div key={a.nombre}>
+          <TextField
+            list={`valores-${i}`}
+            autoComplete="off"
+            className="max-w-none"
+            label={a.nombre}
+            placeholder={a.valores.slice(0, 3).join(", ")}
+            value={atributos[a.nombre] ?? ""}
+            onChange={(e) => setAtributos((x) => ({ ...x, [a.nombre]: e.target.value }))}
+          />
+          <datalist id={`valores-${i}`}>
+            {a.valores.map((v) => (
+              <option key={v} value={v} />
+            ))}
+          </datalist>
+        </div>
       ))}
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          className="max-w-none"
+          label="Otro tipo de variante"
+          placeholder="Material"
+          value={otro.nombre}
+          onChange={(e) => setOtro((x) => ({ ...x, nombre: e.target.value }))}
+        />
+        <TextField
+          className="max-w-none"
+          label="Valor"
+          placeholder="Cuero"
+          value={otro.valor}
+          onChange={(e) => setOtro((x) => ({ ...x, valor: e.target.value }))}
+        />
+      </div>
       {p.identifica ? (
         <Seriales lleva={p.identifica} valor={seriales} onChange={setSeriales} />
       ) : (
@@ -436,7 +518,7 @@ function NuevaVariante({ p, hacer }: { p: Variante; hacer: Hacer }) {
         tarea={() =>
           pedir(
             agregarVariante(p.productoId, {
-              atributos,
+              atributos: escritos(),
               precio,
               codigo: "",
               minimo: p.minimo,

@@ -147,6 +147,54 @@ export function estadoStock(v: Pick<Variante, "existencias" | "minimo" | "identi
   return v.minimo > 0 && v.existencias <= v.minimo ? "bajo" : "normal";
 }
 
+/* ---------- Filtrar por variante ---------- */
+
+/** Los atributos que usan estas variantes con sus valores. «Negro» y «negro» son el mismo. */
+export function valoresDe(lista: Pick<Variante, "atributos">[]) {
+  const hay = new Map<string, Map<string, string>>();
+  for (const v of lista)
+    for (const [nombre, valor] of Object.entries(v.atributos)) {
+      if (!hay.has(nombre)) hay.set(nombre, new Map());
+      const valores = hay.get(nombre)!;
+      if (!valores.has(sinTildes(valor))) valores.set(sinTildes(valor), valor);
+    }
+  // En el orden de siempre (64 GB, 128 GB… 1 TB); lo escrito a mano va después.
+  const lugar = (l: string[], x: string) => (l.includes(x) ? l.indexOf(x) : l.length);
+  const nombres = ATRIBUTOS.map((a) => a.nombre);
+  return [...hay]
+    .sort(([a], [b]) => lugar(nombres, a) - lugar(nombres, b) || a.localeCompare(b))
+    .map(([nombre, valores]) => {
+      const orden = (ATRIBUTOS.find((a) => a.nombre === nombre)?.valores ?? []).map(sinTildes);
+      return {
+        nombre,
+        valores: [...valores]
+          .map(([clave, x]) => ({ clave, nombre: x }))
+          .sort(
+            (a, b) =>
+              lugar(orden, a.clave) - lugar(orden, b.clave) || a.clave.localeCompare(b.clave, "es", { numeric: true }),
+          ),
+      };
+    });
+}
+/** Los tipos de variante y valores que se ofrecen: los de siempre y los que ya usó algún producto. */
+export function atributosConocidos(lista: Pick<Variante, "atributos">[]): { nombre: string; valores: string[] }[] {
+  const usados = valoresDe(lista);
+  const propios = usados.filter((u) => !ATRIBUTOS.some((a) => a.nombre === u.nombre)).map((u) => u.nombre);
+  return [...ATRIBUTOS.map((a) => a.nombre), ...propios].map((nombre) => {
+    const base = ATRIBUTOS.find((a) => a.nombre === nombre)?.valores ?? [];
+    const mas = usados.find((u) => u.nombre === nombre)?.valores ?? [];
+    return { nombre, valores: [...base, ...mas.map((x) => x.nombre).filter((x) => !yaEsta(base, x))] };
+  });
+}
+/** El que ya existe escrito igual salvo tildes y mayúsculas. */
+export const yaEsta = (lista: string[], x: string) => lista.find((y) => sinTildes(y) === sinTildes(x));
+export const limpiarAtributo = (x: string) => x.trim().replace(/\s+/g, " ").slice(0, 40);
+export const MAX_ATRIBUTOS = 8;
+
+/** Cumple si tiene alguno de los valores elegidos de cada atributo: (negro o azul) y usado. */
+export const cumpleAtributos = (v: Pick<Variante, "atributos">, elegidos: Record<string, string[]>) =>
+  Object.entries(elegidos).every(([nombre, l]) => !l.length || l.includes(sinTildes(v.atributos[nombre] ?? "")));
+
 /** Lo que una venta saca del inventario, sumado por variante. */
 export function salidasDeVenta(
   lineas: Pick<LineaVenta, "varianteId" | "cantidad">[],
@@ -196,7 +244,7 @@ export function limpiarVariante(v: VarianteNueva, serializado: boolean): Variant
   return {
     atributos: Object.fromEntries(
       Object.entries(v?.atributos ?? {})
-        .slice(0, 8)
+        .slice(0, MAX_ATRIBUTOS)
         .map(([k, x]) => [texto(k, 40), texto(x, 40)])
         .filter(([k, x]) => k && x),
     ),

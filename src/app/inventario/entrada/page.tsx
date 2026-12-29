@@ -116,7 +116,7 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
       <BuscarVariante
         label="Agregar producto"
         variantes={(variantes ?? []).filter(
-          (v) => v.activa && v.tipo === "producto" && !lineas.some((l) => l.varianteId === v.id),
+          (v) => v.activa && !v.descontinuado && v.tipo === "producto" && !lineas.some((l) => l.varianteId === v.id),
         )}
         mapa={mapa}
         onElegir={(v) =>

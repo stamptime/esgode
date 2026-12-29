@@ -8,6 +8,7 @@ import { AdminSidebar } from "@/components/AdminSidebar";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { arrastre, cuenta, igual } from "@/components/admin/Catalogo";
 import { Costos } from "@/components/inventario/Costos";
+import { FiltroVariantes, type Atributos } from "@/components/inventario/FiltroVariantes";
 import { PanelProducto } from "@/components/inventario/PanelProducto";
 import {
   Columna,
@@ -18,11 +19,11 @@ import {
   Tramo,
   type OpcionMenu,
 } from "@/components/inventario/explorador";
-import { Chips, Fallo } from "@/components/inventario/piezas";
+import { Chips, Fallo, Stock, unidades } from "@/components/inventario/piezas";
 import { Button, Icon, TextField, cx } from "@/components/ui";
 import { SEPARADOR, ancestros, conHijas, hijasDe, rutaDe } from "@/lib/categorias";
 import { nombreDe } from "@/lib/formato";
-import { buscarVariantes, estadoStock, type EstadoStock } from "@/lib/inventario";
+import { buscarVariantes, cumpleAtributos, estadoStock, valoresDe, type EstadoStock } from "@/lib/inventario";
 import { INVENTARIO, SUPERVISION } from "@/lib/roles";
 import {
   actualizarCategoria,
@@ -30,6 +31,7 @@ import {
   actualizarProducto,
   agregarMarcas,
   crearCategorias,
+  descontinuarProducto,
   eliminarCategoria,
   eliminarMarca,
   eliminarProducto,
@@ -50,7 +52,7 @@ type Lugar = { cat: string | null; marca?: string };
 type Cosa = { tipo: "categoria"; id: string } | { tipo: "marca" | "producto"; id: string; desde: string };
 type Aviso = { texto: string; malo?: boolean; deshacer?: () => Promise<unknown> };
 type Edicion = { renombra: string } | { nuevaEn: string; que: "categoria" | "marca" };
-type Filtro = "todo" | "categorias" | "marcas" | "productos" | Exclude<EstadoStock, "normal">;
+type Filtro = "todo" | "categorias" | "marcas" | "productos" | "descontinuados" | Exclude<EstadoStock, "normal">;
 
 const GENERICA = "Genérica";
 const clave = (l: Lugar) => `${l.cat ?? "raiz"}/${l.marca ?? ""}`;
@@ -92,6 +94,9 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
   const [ocupado, setOcupado] = useState(false);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todo");
+  const [verVariantes, setVerVariantes] = useState(false);
+  const [atributos, setAtributos] = useState<Atributos>({});
+  const [conUnidades, setConUnidades] = useState(false);
   const columnas = useRef<HTMLDivElement>(null);
 
   const ruta = ancestros(categorias, abierta);
@@ -141,6 +146,8 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
     setEditando(null);
     setBusca("");
     setFiltro("todo");
+    setAtributos({});
+    setConUnidades(false);
   }
   /** Muestra un producto en la columna donde está. */
   function mostrar(p: Producto, cat = p.categoriaIds[0]) {
@@ -177,6 +184,14 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
       garantia: p.garantia,
       categoriaIds: p.categoriaIds,
       ...cambios,
+    });
+
+  const descontinuar = (p: Producto) =>
+    void hacer(() => descontinuarProducto(p.id, !p.descontinuado), {
+      texto: p.descontinuado
+        ? `«${nombre(p)}» se vuelve a manejar.`
+        : `«${nombre(p)}» quedó descontinuado${p.tipo === "producto" ? "; lo que queda se puede vender" : ""}.`,
+      deshacer: () => descontinuarProducto(p.id, p.descontinuado),
     });
 
   /* ---------- Mover ---------- */
@@ -304,7 +319,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
         que: "producto",
         pierde: false,
         aviso:
-          "Se quita del inventario y de todas sus categorías. No se puede deshacer. Si solo quieres dejar de venderlo, apaga «A la venta» en Editar datos.",
+          "Se quita del inventario y de todas sus categorías. No se puede deshacer. Si ya no lo vas a manejar, mejor usa «Descontinuar»: conserva su historia.",
         eliminar: () => eliminarProducto(p.id),
         despues: () => setProductoId(""),
       };
@@ -430,6 +445,14 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
               : []),
           ]),
       "-",
+      ...(p
+        ? [
+            {
+              texto: p.descontinuado ? "Volver a manejarlo" : "Descontinuar",
+              onClick: () => descontinuar(p),
+            },
+          ]
+        : []),
       { texto: "Eliminar", peligro: true, onClick: () => pedirEliminar(cosa) },
     ];
   }
@@ -540,8 +563,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
       />
     );
   }
-  function filaProducto(p: Producto, cat: string, detalle?: string) {
-    const suyas = variantesDe(p.id);
+  function filaProducto(p: Producto, cat: string, detalle?: string, suyas = variantesDe(p.id)) {
     const cuantos = suyas.reduce((n, v) => n + v.existencias, 0);
     const mal = suyas.some((v) => v.tipo === "producto" && estadoStock(v) === "revisar");
     const propios = arrastreDe({ tipo: "producto", id: p.id, desde: cat });
@@ -555,6 +577,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
             {detalle ? <span className="mr-3 hidden sm:inline">{detalle}</span> : null}
             {p.tipo === "producto" ? (
               <span className={cx(mal && p !== producto && "text-danger-text")}>
+                {p.descontinuado ? "Descontinuado · " : ""}
                 {mal ? "Por revisar" : suyas.length ? `${cuantos} und.` : ""}
               </span>
             ) : p.tipo === "combo" ? (
@@ -566,7 +589,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
         }
         estado={!detalle && p === producto && cat === actual?.id ? "activa" : ""}
         {...propios}
-        tenue={propios.tenue || !p.activo}
+        tenue={propios.tenue || !p.seVende}
         acepta={false}
         onSoltar={() => {}}
         onElegir={() => mostrar(p, cat)}
@@ -578,31 +601,50 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
 
   const q = sinTildes(busca.trim());
   const deProducto = (variantes ?? []).filter((v) => v.tipo === "producto" && (v.activa || v.existencias !== 0));
-  const conEstado = (e: string) => new Set(deProducto.filter((v) => estadoStock(v) === e).map((v) => v.productoId));
+  // De lo descontinuado no se avisa que se acaba; sí lo que no cuadra.
+  const cumpleEstado = (v: Variante, e: string) =>
+    estadoStock(v) === e && !(v.descontinuado && e !== "revisar") && (v.activa || v.existencias !== 0);
+  const conEstado = (e: string) => new Set(deProducto.filter((v) => cumpleEstado(v, e)).map((v) => v.productoId));
+  const descontinuados = productos.filter((p) => p.descontinuado).length;
+  const porVariante = conUnidades || Object.values(atributos).some((l) => l.length);
   const estados: { value: Filtro; label: string }[] = [
     { value: "revisar", label: `Por revisar (${conEstado("revisar").size})` },
     { value: "bajo", label: `Por agotarse (${conEstado("bajo").size})` },
     { value: "agotado", label: `Agotados (${conEstado("agotado").size})` },
+    ...(descontinuados || filtro === "descontinuados"
+      ? [{ value: "descontinuados" as const, label: `Descontinuados (${descontinuados})` }]
+      : []),
   ];
   function hallar() {
-    const ver = (f: Filtro) => filtro === "todo" || filtro === f;
-    const deEstado = ["revisar", "bajo", "agotado"].includes(filtro) ? conEstado(filtro) : null;
+    const ver = (f: Filtro) => !porVariante && (filtro === "todo" || filtro === f);
+    const deEstado = ["revisar", "bajo", "agotado"].includes(filtro);
     // Por variante se encuentra también con color, código, SKU o IMEI.
-    const conVariante = new Set(buscarVariantes(variantes ?? [], busca).map((v: Variante) => v.productoId));
+    const cumplen = new Map<string, Variante[]>();
+    for (const v of buscarVariantes(deEstado ? deProducto : (variantes ?? []), busca)) {
+      if (deEstado && !cumpleEstado(v, filtro)) continue;
+      if (conUnidades && !(v.existencias > 0)) continue;
+      if (!cumpleAtributos(v, atributos)) continue;
+      cumplen.set(v.productoId, [...(cumplen.get(v.productoId) ?? []), v]);
+    }
+    const porNombre = (p: Producto) => sinTildes(nombre(p)).includes(q);
     return {
       categorias: ver("categorias") ? categorias.filter((c) => sinTildes(c.nombre).includes(q)) : [],
       marcas: ver("marcas") ? marcas.filter((m) => m.categoriaIds.length && sinTildes(m.nombre).includes(q)) : [],
-      productos:
-        deEstado || ver("productos")
-          ? productos.filter(
-              (p) =>
-                (!deEstado || deEstado.has(p.id)) &&
-                (sinTildes(nombre(p)).includes(q) || (!!q && conVariante.has(p.id))),
-            )
-          : [],
+      productos: (filtro === "categorias" || filtro === "marcas"
+        ? []
+        : productos.filter(
+            (p) =>
+              (filtro !== "descontinuados" || p.descontinuado) &&
+              (cumplen.has(p.id) || (!porVariante && !deEstado && porNombre(p))),
+          )
+      ).map((p) => {
+        const suyas = cumplen.get(p.id) ?? variantesDe(p.id);
+        // Se listan las variantes cuando son ellas las que se buscaban.
+        return { p, suyas, detallar: suyas.some((v) => v.variante) && (porVariante || deEstado || !porNombre(p)) };
+      }),
     };
   }
-  const hallados = q || filtro !== "todo" ? hallar() : null;
+  const hallados = q || filtro !== "todo" || porVariante ? hallar() : null;
   const grupos = hallados
     ? [
         {
@@ -617,9 +659,27 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
         },
         {
           titulo: "Productos",
-          filas: hallados.productos.map((p) =>
-            filaProducto(p, p.categoriaIds[0], p.categoriaIds.map(lugar).join(", ")),
-          ),
+          nota: porVariante
+            ? unidades(hallados.productos.reduce((n, x) => n + x.suyas.reduce((m, v) => m + v.existencias, 0), 0))
+            : "",
+          filas: hallados.productos.map(({ p, suyas, detallar }) => (
+            <div key={p.id}>
+              {filaProducto(p, p.categoriaIds[0], p.categoriaIds.map(lugar).join(", "), suyas)}
+              {detallar ? (
+                <ul className="m-0 mb-2 flex list-none flex-col p-0 pl-9" aria-label={`Variantes de ${nombre(p)}`}>
+                  {suyas.map((v) => (
+                    <li key={v.id} className="flex items-center justify-between gap-3 py-1 pr-2">
+                      <span className="callout min-w-0 text-ink-secondary">{v.variante}</span>
+                      <span className="flex flex-none items-center gap-3">
+                        <span className="footnote text-ink-secondary">{v.existencias} und.</span>
+                        <Stock v={v} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          )),
         },
       ].filter((g) => g.filas.length)
     : [];
@@ -686,9 +746,38 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
             ...estados,
           ]}
           valor={filtro}
-          onElegir={setFiltro}
+          onElegir={(f) => {
+            setFiltro(f);
+            if (f !== "categorias" && f !== "marcas") return;
+            setAtributos({});
+            setConUnidades(false);
+          }}
         />
       </div>
+      <button
+        type="button"
+        className={cx("chip flex-none self-start", porVariante && "chip--on")}
+        aria-expanded={verVariantes}
+        onClick={() => setVerVariantes((x) => !x)}
+      >
+        Filtrar por variante: color, GB, estado…
+        {porVariante ? ` (${Object.values(atributos).flat().length + (conUnidades ? 1 : 0)})` : ""}
+      </button>
+      {verVariantes ? (
+        <FiltroVariantes
+          opciones={valoresDe(variantes ?? [])}
+          valor={atributos}
+          onChange={(a) => {
+            setAtributos(a);
+            if (filtro === "categorias" || filtro === "marcas") setFiltro("todo");
+          }}
+          conUnidades={conUnidades}
+          onConUnidades={(si) => {
+            setConUnidades(si);
+            if (filtro === "categorias" || filtro === "marcas") setFiltro("todo");
+          }}
+        />
+      ) : null}
 
       <section
         className="es-card flex min-h-[420px] flex-1 flex-col overflow-hidden p-0"
@@ -740,7 +829,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
             {grupos.map((g) => (
               <section key={g.titulo} className="mb-3" aria-label={g.titulo}>
                 <h2 className="es-caption-label m-0 px-2 py-1.5">
-                  {g.titulo} ({g.filas.length})
+                  {g.titulo} ({g.filas.length}){"nota" in g && g.nota ? ` · ${g.nota}` : ""}
                 </h2>
                 {g.filas}
               </section>
@@ -820,6 +909,7 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
                   if (ok && marca && cambios.marcaId) setMarcaId(cambios.marcaId);
                   return ok;
                 }}
+                onDescontinuar={() => descontinuar(producto)}
                 onQuitar={(cat) => void quitar({ tipo: "producto", id: producto.id }, cat)}
                 onMover={(copiar) =>
                   setDestino({ cosa: { tipo: "producto", id: producto.id, desde: actual.id }, copiar })

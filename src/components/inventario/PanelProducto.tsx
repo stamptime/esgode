@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { igual } from "@/components/admin/Catalogo";
-import { Stock, soloNumero, textoStock } from "@/components/inventario/piezas";
-import { Button, Icon, TextField, Toggle } from "@/components/ui";
+import { Stock, soloNumero, textoStock, unidades } from "@/components/inventario/piezas";
+import { Badge, Button, Icon, TextField, Toggle } from "@/components/ui";
 import { cop, nombreDe, verPrecio } from "@/lib/formato";
 import { MAX_GARANTIA } from "@/lib/ventas";
 import type { Marca, Producto, Variante } from "@/lib/types";
@@ -22,8 +22,10 @@ export function PanelProducto(props: {
   onGuardar: (cambios: Partial<Producto>) => Promise<boolean>;
   onQuitar: (categoriaId: string) => void;
   onMover: (copiar: boolean) => void;
+  onDescontinuar: () => void;
 }) {
   const { producto: p, admin, ocupado } = props;
+  const total = props.variantes.reduce((n, v) => n + v.existencias, 0);
   const [editando, setEditando] = useState(false);
   return (
     <div className="flex w-full flex-none flex-col gap-4 overflow-y-auto p-4 lg:w-[320px]" data-columna>
@@ -36,20 +38,32 @@ export function PanelProducto(props: {
             {p.garantia ? `Garantía: ${p.garantia} ${p.garantia === 1 ? "mes" : "meses"}` : "Sin garantía escrita"}
             {p.activo ? "" : " · Inactivo"}
           </div>
+          {p.descontinuado ? <Badge className="mt-1.5">Descontinuado</Badge> : null}
         </div>
       </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Existencias">
-        {props.variantes.map((v) => (
-          <li key={v.id} className="flex items-center justify-between gap-3">
-            <span className="callout min-w-0">
-              {v.variante ? `${v.variante} · ` : ""}
-              {v.existencias < 0 ? `${v.existencias} en el sistema` : textoStock(v, props.mapa)}
-            </span>
-            <Stock v={v} />
-          </li>
-        ))}
-      </ul>
-      <Link href={`/inventario/${p.id}`} className="es-btn es-btn--primary es-btn--md">
+      <div className="flex flex-col gap-1">
+        {p.tipo === "producto" ? (
+          <div className="es-caption-label">
+            {props.variantes.length > 1 ? `${props.variantes.length} variantes · ` : ""}
+            {unidades(total)}
+          </div>
+        ) : null}
+        <ul className="m-0 flex list-none flex-col p-0" aria-label="Existencias">
+          {props.variantes.map((v) => (
+            <li key={v.id} className="flex items-center justify-between gap-3 border-b border-hairline py-2">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                {v.variante ? <span className="callout">{v.variante}</span> : null}
+                <span className="footnote text-ink-secondary">
+                  {v.tipo === "producto" ? unidades(v.existencias) : textoStock(v, props.mapa)}
+                  {v.precio !== p.precio ? ` · ${verPrecio(v.precio)}` : ""}
+                </span>
+              </span>
+              <Stock v={v} />
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Link href={`/inventario/${p.id}`} className="es-btn es-btn--primary es-btn--md flex-none">
         Existencias y variantes
       </Link>
       <div className="flex flex-col gap-1">
@@ -78,6 +92,9 @@ export function PanelProducto(props: {
             </Button>
             <Button variant="secondary" disabled={ocupado} onClick={() => props.onMover(true)}>
               Poner también en…
+            </Button>
+            <Button variant="secondary" disabled={ocupado} onClick={props.onDescontinuar}>
+              {p.descontinuado ? "Volver a manejarlo" : "Descontinuar"}
             </Button>
           </div>
         )

@@ -180,10 +180,11 @@ export const crearFinanciera = (nombre: string) => escribir(servidor.crearFinanc
 export const actualizarFinanciera = (id: string, nombre: string) => escribir(servidor.actualizarFinanciera(id, nombre));
 export const eliminarFinanciera = (id: string) => escribir(servidor.eliminarFinanciera(id));
 
-type ProductoEditable = Omit<Producto, "id" | "tipo">;
+type ProductoEditable = Omit<Producto, "id" | "tipo" | "descontinuado" | "seVende">;
 export const crearProducto = (datos: ProductoEditable) => escribir(servidor.crearProducto(datos));
 export const actualizarProducto = (id: string, datos: ProductoEditable) =>
   escribir(servidor.actualizarProducto(id, datos));
+export const descontinuarProducto = (id: string, si: boolean) => escribir(servidor.descontinuarProducto(id, si));
 export const eliminarProducto = (id: string) => escribir(servidor.eliminarProducto(id));
 
 export const crearTasa = (clave: Pick<Tasa, "categoriaId" | "marcaId" | "financieraId">, datos: TasaEditable) =>

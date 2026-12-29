@@ -63,7 +63,7 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
   const conTasas = new Set(tasas.filter((t) => t.marcaId === marca?.id).map((t) => t.categoriaId));
   const productos = datos.productos.filter(
     (p) =>
-      p.activo &&
+      p.seVende &&
       p.tipo === "producto" &&
       p.marcaId === marca?.id &&
       cotizaEn(datos.categorias, p.categoriaIds, conTasas).has(categoria?.id ?? ""),

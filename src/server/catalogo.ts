@@ -11,7 +11,9 @@ export const marcasSql = () => sql`select m.id, m.nombre,
       where k.marca_id = m.id order by c.orden) as "categoriaIds"
   from marcas m order by m.orden`;
 export const productosSql = () => sql`select p.id, p.marca_id as "marcaId", p.nombre,
-    p.precio::float8 as precio, p.activo, p.garantia, p.tipo,
+    p.precio::float8 as precio, p.activo, p.garantia, p.tipo, p.descontinuado,
+    p.activo and (not p.descontinuado or exists (select 1 from variantes v
+      where v.producto_id = p.id and v.activa and v.existencias > 0)) as "seVende",
     p.categoria_id || array(select x.categoria_id from producto_categorias x
       where x.producto_id = p.id and x.categoria_id <> p.categoria_id order by x.categoria_id) as "categoriaIds"
   from productos p order by p.orden`;

@@ -217,8 +217,9 @@ export async function agregarVariante(productoId: string, datos: VarianteNueva):
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const [p] =
-        await sql`select id, identifica from productos where id = ${String(productoId)} and tipo = 'producto'`;
+        await sql`select id, identifica, descontinuado from productos where id = ${String(productoId)} and tipo = 'producto'`;
       if (!p) throw new Invalido("Ese producto ya no existe. Recarga la página.");
+      if (p.descontinuado) throw new Invalido("Este producto está descontinuado: no se le agregan variantes.");
       const v = limpiarVariante(datos, !!p.identifica);
       if (!nombreVariante(v.atributos))
         throw new Invalido("Escribe qué cambia en esta variante, por ejemplo el color.");
@@ -289,12 +290,13 @@ export async function registrarEntrada(operacion: string, datos: LineaEntrada[],
       if (!ids.length) throw new Invalido("Agrega al menos un producto.");
       if (new Set(ids).size < ids.length) throw new Invalido("Hay un producto repetido en la entrada.");
       const filas =
-        await sql`select v.id, p.identifica, p.nombre from variantes v join productos p on p.id = v.producto_id
+        await sql`select v.id, p.identifica, p.nombre, p.descontinuado from variantes v join productos p on p.id = v.producto_id
         where p.tipo = 'producto' and v.id = any(${ids}::text[])`;
       const vistos = new Set<string>();
       const lineas = datos.slice(0, 100).map((l) => {
         const v = filas.find((f) => f.id === l.varianteId);
         if (!v) throw new Invalido("Uno de los productos ya no existe. Recarga la página.");
+        if (v.descontinuado) throw new Invalido(`${v.nombre} está descontinuado: no se le suma mercancía.`);
         const seriales = v.identifica ? limpiarSeriales(l.seriales) : [];
         const malo = errorSeriales(seriales, v.identifica, vistos);
         if (malo) throw new Invalido(malo);

@@ -13,7 +13,8 @@ export async function leerVariantes(conCosto: boolean): Promise<Variante[]> {
       'ESG-' || lpad(v.numero::text, 5, '0') as sku, v.codigo, p.categoria_id || array(select x.categoria_id from producto_categorias x
         where x.producto_id = p.id and x.categoria_id <> p.categoria_id) as "categoriaIds",
       coalesce(v.precio, p.precio)::float8 as precio, p.garantia, v.minimo, v.existencias, v.costo::float8 as costo,
-      p.activo and v.activa as activa,
+      p.activo and v.activa and (not p.descontinuado or (p.tipo = 'producto' and v.existencias > 0)) as activa,
+      v.activa as habilitada, p.descontinuado, v.atributos,
       coalesce((select json_agg(u.serial order by u.creado_en, u.serial) from unidades u
         where u.variante_id = v.id and u.estado = 'disponible'), '[]') as seriales,
       coalesce((select json_agg(json_build_object('varianteId', c.variante_id, 'cantidad', c.cantidad)) from combo_items c

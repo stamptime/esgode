@@ -353,6 +353,10 @@ const MIGRACIONES = {
     sql`alter table productos drop constraint if exists productos_precio_check`,
     sql`alter table productos add constraint productos_precio_check check (precio >= 0)`,
   ],
+  // Descontinuado: no se le suma mercancía y se vende solo lo que queda.
+  "2026-12-descontinuado": [
+    sql`alter table productos add column if not exists descontinuado boolean not null default false`,
+  ],
 };
 
 async function migrar() {
