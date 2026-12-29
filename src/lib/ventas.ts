@@ -3,6 +3,8 @@ import { cop, fecha } from "./formato";
 import type {
   Acreedor,
   Categoria,
+  ClienteNuevo,
+  ClienteVenta,
   EstadoPago,
   LineaVenta,
   Marca,
@@ -83,7 +85,10 @@ export function resumenPagos(ventas: Pick<Venta, "anulada" | "pago" | "total" | 
 export const numeroVenta = (v: Pick<Venta, "emisor" | "anio" | "numero">) =>
   `${v.emisor === "elex" ? "ELEX" : "EGD"}-${v.anio}-${String(v.numero).padStart(4, "0")}`;
 
-export const documentoCliente = (c: VentaNueva["cliente"]) =>
+/** Para reconocer el mismo documento escrito con puntos, guiones o espacios. */
+export const claveDocumento = (documento: string) => documento.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+export const documentoCliente = (c: Pick<ClienteVenta, "tipoDoc" | "documento">) =>
   c.documento ? `${DOCUMENTOS.find((d) => d.value === c.tipoDoc)!.label} ${c.documento}` : "";
 
 export const valorLinea = (l: Pick<LineaVenta, "cantidad" | "precio">) => l.cantidad * l.precio;
@@ -139,7 +144,25 @@ export const resumenVenta = (v: Venta) =>
 
 /* ---------- Validación ---------- */
 
-const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Una fecha que existe, desde 1900 y no futura. */
+export function nacimientoValido(f: string, hoy = new Date()): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const d = new Date(`${f}T00:00:00Z`);
+  return !isNaN(+d) && d.toISOString().startsWith(f) && f >= "1900-01-01" && +d <= +hoy;
+}
+
+/** Errores de los datos del cliente, en la venta y en la base de clientes. */
+export function erroresCliente(c: ClienteNuevo): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (c.nombre.length < 3) e.nombre = "Escribe el nombre del cliente.";
+  if (c.documento && !/^[A-Za-z0-9.-]{5,20}$/.test(c.documento)) e.documento = "Revisa el número del documento.";
+  if (c.correo && !CORREO.test(c.correo)) e.correo = "Escribe un correo válido, por ejemplo nombre@correo.com.";
+  if (c.nacimiento && !nacimientoValido(c.nacimiento)) e.nacimiento = "Revisa la fecha de nacimiento.";
+  else if (c.nacimiento && !c.documento) e.documento = "Escribe el documento para guardar la fecha de nacimiento.";
+  return e;
+}
 
 /** Errores por campo; cada uno dice cómo corregirlo. Los de una línea llevan su posición: `precio0`. */
 export function erroresVenta(v: VentaNueva): Record<string, string> {
@@ -159,14 +182,10 @@ export function erroresVenta(v: VentaNueva): Record<string, string> {
     if (l.garantia > MAX_GARANTIA) e[`garantia${i}`] = `Hasta ${MAX_GARANTIA} meses.`;
     if (!(l.precio >= 1)) e[`precio${i}`] = "Escribe el precio en pesos.";
   });
-  if (v.cliente.nombre.length < 3) e.nombre = "Escribe el nombre del cliente.";
-  const doc = v.cliente.documento;
-  if (doc && !/^[A-Za-z0-9.-]{5,20}$/.test(doc)) e.documento = "Revisa el número del documento.";
-  if (v.cliente.correo && !CORREO.test(v.cliente.correo))
-    e.correo = "Escribe un correo válido, por ejemplo nombre@correo.com.";
+  Object.assign(e, erroresCliente(v.cliente));
   if (!v.pago) e.pago = "Elige si el cliente ya pagó o queda pendiente.";
   if (v.electronica) {
-    if (!doc) e.documento = "La factura electrónica necesita el documento del cliente.";
+    if (!v.cliente.documento) e.documento = "La factura electrónica necesita el documento del cliente.";
     if (!v.cliente.correo) e.correo = "La factura electrónica se envía a este correo.";
   }
   return e;
@@ -183,18 +202,24 @@ const entero = (v: unknown, max: number) => {
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0;
 };
 
+export function limpiarCliente(v: ClienteNuevo): ClienteNuevo {
+  const c = v ?? ({} as ClienteNuevo);
+  const tipoDoc = DOCUMENTOS.find((d) => d.value === c.tipoDoc)?.value ?? "cc";
+  return {
+    nombre: texto(c.nombre, 120),
+    tipoDoc,
+    documento: texto(c.documento, 20),
+    correo: texto(c.correo, 120),
+    cel: texto(c.cel, 20),
+    dir: texto(c.dir, 160),
+    nacimiento: tipoDoc === "nit" ? "" : texto(c.nacimiento, 10), // una empresa no tiene
+  };
+}
+
 /** Deja solo valores con la forma esperada; lo que falte lo dice erroresVenta. */
 export function limpiarVenta(v: VentaNueva): VentaNueva {
-  const c = v?.cliente ?? ({} as VentaNueva["cliente"]);
   return {
-    cliente: {
-      nombre: texto(c.nombre, 120),
-      tipoDoc: DOCUMENTOS.find((d) => d.value === c.tipoDoc)?.value ?? "cc",
-      documento: texto(c.documento, 20),
-      correo: texto(c.correo, 120),
-      cel: texto(c.cel, 20),
-      dir: texto(c.dir, 160),
-    },
+    cliente: limpiarCliente(v?.cliente),
     lineas: (Array.isArray(v?.lineas) ? v.lineas : []).slice(0, MAX_LINEAS).map((l) => ({
       productoId: l?.productoId ? texto(l.productoId, 60) : null,
       descripcion: texto(l?.descripcion, 120),

@@ -23,11 +23,21 @@ test("administración crea un asesor, que vende y solo ve lo suyo", async ({ bro
   await admin.goto("/admin/usuarios");
   await admin.getByRole("button", { name: "Nuevo usuario" }).click();
   await admin.getByRole("textbox", { name: "Nombre", exact: true }).fill("Asesor de pruebas");
+  await admin.getByRole("textbox", { name: "Cédula", exact: true }).fill("1.118.222.333");
+  await admin.getByRole("textbox", { name: "Correo" }).fill("asesor@correo.com");
+  await admin.getByRole("textbox", { name: "Dirección" }).fill("Calle 10 # 5-20");
+  await admin.getByLabel("Fecha de cumpleaños").fill("1995-07-15");
   await admin.getByRole("textbox", { name: "Usuario", exact: true }).fill(cuenta.usuario);
   await admin.getByRole("textbox", { name: "Contraseña" }).fill(cuenta.clave);
   await expect(admin.getByRole("button", { name: "Asesor de ventas" })).toHaveAttribute("aria-pressed", "true");
   await admin.getByRole("button", { name: "Crear usuario" }).click();
   await expect(admin.getByRole("row", { name: /prueba\.asesor/ })).toContainText("Asesor de ventas");
+  await expect(admin.getByRole("row", { name: /prueba\.asesor/ })).toContainText("1118222333");
+  await admin.reload();
+  await admin.getByRole("row", { name: /prueba\.asesor/ }).click();
+  await expect(admin.getByRole("textbox", { name: "Correo" })).toHaveValue("asesor@correo.com");
+  await expect(admin.getByRole("textbox", { name: "Dirección" })).toHaveValue("Calle 10 # 5-20");
+  await expect(admin.getByLabel("Fecha de cumpleaños")).toHaveValue("1995-07-15");
 
   // El staff vende y abre contratos; se guardan sus llamadas al servidor para repetirlas como asesor.
   const staff = await entrar(browser, "staff");

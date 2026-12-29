@@ -14,9 +14,11 @@ export default async function globalTeardown() {
     if (blobs.length) await del(blobs.map((b) => b.pathname));
   }
   await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"}`;
+  await sql`delete from clientes where nombre like ${"%" + MARCA + "%"}`;
   // La categoría de prueba se lleva su marca y sus productos.
   await sql`delete from categorias where nombre like ${"%" + MARCA + "%"}`;
-  await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.asesor')`;
+  await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.asesor', 'prueba.registro')`;
+  await sql`delete from invitaciones where creado_por = 'Admin de pruebas'`;
   rmSync(ARCHIVO_ESTADO, { force: true });
   console.log(`Limpieza: ${filas.length} contratos de prueba borrados.`);
 }

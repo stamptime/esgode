@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { Button, DataTable, TextField, Toggle, type DataColumn } from "@/components/ui";
 import { cop } from "@/lib/formato";
@@ -14,8 +14,8 @@ export type Valores = Record<string, string | boolean>;
 export interface Campo {
   clave: string;
   etiqueta: string;
-  /** texto · numero (entero corto) · dinero (pesos, guarda solo dígitos) · opcion (chips) · interruptor */
-  tipo: "texto" | "numero" | "dinero" | "opcion" | "interruptor";
+  /** texto · fecha (AAAA-MM-DD) · numero (entero corto) · dinero (pesos, guarda solo dígitos) · opcion (chips) · interruptor */
+  tipo: "texto" | "fecha" | "numero" | "dinero" | "opcion" | "interruptor";
   opciones?: { valor: string; etiqueta: string }[];
   /** Se elige al crear y luego queda fijo. */
   soloAlCrear?: boolean;
@@ -54,6 +54,8 @@ export interface CatalogoProps<Fila extends { id: string }> {
   avisoEliminar: (fila: Fila) => string;
   /** Si falta algo previo (p. ej. categorías para crear marcas), el motivo. */
   bloqueo?: string;
+  /** Bloque propio de la pantalla, entre el encabezado y la lista. */
+  extra?: ReactNode;
 }
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
@@ -90,6 +92,8 @@ export function Catalogo<Fila extends { id: string }>(props: CatalogoProps<Fila>
         </header>
 
         {props.bloqueo ? <div className="callout text-ink-secondary">{props.bloqueo}</div> : null}
+
+        {props.extra}
 
         <DataTable
           className="hidden overflow-x-auto lg:block"
@@ -240,6 +244,7 @@ function Formulario<Fila extends { id: string }>(
             className="max-w-none"
             outlined
             label={c.etiqueta}
+            type={c.tipo === "fecha" ? "date" : undefined}
             placeholder={c.placeholder}
             inputMode={c.tipo === "dinero" || c.tipo === "numero" ? "numeric" : undefined}
             value={c.tipo === "dinero" ? (texto ? cop(Number(texto)) : "") : texto}

@@ -45,6 +45,8 @@ node --env-file=.env.local scripts/db.mjs setup
 - `/login` — una pantalla para ambos roles; el rol vive en la cuenta.
 - `/calculadora` — celular y escritorio. Lee las tasas activas y cotiza con amortización francesa.
 - `/admin/dashboard` — ventas en vivo (se consulta cada 5 segundos con la pestaña visible): vendido, pagado y pendiente por periodo, ventas por cobrar y cifras por asesor.
+- `/registro#…` — link de un solo uso que genera administración en `/admin/usuarios`, con el rol ya definido; vence a los 3 días. La persona crea su usuario y contraseña y llena sus datos.
+- `/admin/clientes` — base de clientes. Se llena sola con cada venta que lleve documento; al escribirlo en una nueva venta se cargan sus datos.
 - `/admin/tasas` — escritorio. Crear, editar, activar y eliminar tasas por categoría › marca › financiera.
 - Roles: **administrador** (todo), **staff** (calculadora, contratos y ventas del equipo) y **asesor de ventas** (registra ventas y ve solo las suyas; sin calculadora ni contratos). Se asignan en `/admin/usuarios` y cada acción del servidor declara cuáles admite (`src/server/conSesion.ts`).
 - Contratos: un contrato pasa por **borrador** (se edita, PDF con marca BORRADOR, sin número) → **aprobado** (administración lo aprueba, se asigna el número y se bloquea; volver a borrador quita la aprobación y conserva el número) → **firmado** (definitivo). La evidencia de entrega se agrega en cualquier etapa.

@@ -10,6 +10,7 @@ import type { Usuario } from "@/lib/types";
 // Las secciones sin ruta aún no están diseñadas (docs/handoff/design-system/screens.md).
 const RUTAS: Record<string, string> = {
   dashboard: "/admin/dashboard",
+  clientes: "/admin/clientes",
   ventas: "/admin/ventas",
   tasas: "/admin/tasas",
   financieras: "/admin/financieras",
@@ -23,7 +24,7 @@ const RUTAS: Record<string, string> = {
 
 const NAV: SidebarItem[] = [
   { id: "dashboard", label: "Dashboard", icon: "home" },
-  { id: "clientes", label: "Clientes", icon: "person", disabled: true },
+  { id: "clientes", label: "Clientes", icon: "person" },
   { id: "pedidos", label: "Pedidos", icon: "cart", disabled: true },
   { id: "conversaciones", label: "Conversaciones", icon: "chat", disabled: true },
   { id: "ventas", label: "Ventas", icon: "cart" },

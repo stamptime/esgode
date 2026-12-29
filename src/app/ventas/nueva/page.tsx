@@ -14,13 +14,16 @@ import {
   MAX_LINEAS,
   MEDIOS,
   PAGOS,
+  claveDocumento,
   erroresVenta,
   limpiarVenta,
   totalesVenta,
   valorLinea,
 } from "@/lib/ventas";
+import { buscarCliente } from "@/server/clientes";
 import { crearVenta } from "@/server/ventas";
 import type {
+  ClienteNuevo,
   Datos,
   LineaNueva,
   EstadoPago,
@@ -35,12 +38,23 @@ import type {
 // pide factura electrónica. Al registrarla queda numerada y ya no se edita.
 
 const VACIA: VentaNueva = {
-  cliente: { nombre: "", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
+  cliente: { nombre: "", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "", nacimiento: "" },
   lineas: [],
   medio: "efectivo",
   pago: "",
   notas: "",
   electronica: false,
+};
+const RECORDADOS = ["nombre", "correo", "cel", "dir", "nacimiento"] as const;
+const completar = (c: ClienteNuevo, guardado: ClienteNuevo): ClienteNuevo => {
+  const r = { ...c };
+  for (const k of RECORDADOS) r[k] ||= guardado[k];
+  return r;
+};
+const retirar = (c: ClienteNuevo, guardado: ClienteNuevo): ClienteNuevo => {
+  const r = { ...c };
+  for (const k of RECORDADOS) if (r[k] === guardado[k]) r[k] = "";
+  return r;
 };
 const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const soloNumero = (s: string) => Number(s.replace(/\D/g, "").slice(0, 9));
@@ -85,6 +99,31 @@ function Formulario({
   const cambiar = (parche: Partial<VentaNueva>) => setD((p) => ({ ...p, ...parche }));
   const cliente = (parche: Partial<VentaNueva["cliente"]>) =>
     setD((p) => ({ ...p, cliente: { ...p.cliente, ...parche } }));
+  // Datos traídos de la base de clientes por el documento escrito.
+  const [conocido, setConocido] = useState<ClienteNuevo | null>(null);
+  const { tipoDoc, documento: numeroDoc } = d.cliente;
+  useEffect(() => {
+    if (claveDocumento(numeroDoc).length < 5) return;
+    let vigente = true;
+    const espera = setTimeout(async () => {
+      // Si la búsqueda falla, la venta se puede llenar a mano.
+      const r = await buscarCliente(tipoDoc, numeroDoc).catch(() => null);
+      if (!vigente || !r?.ok || !r.cliente) return;
+      const c = r.cliente;
+      setConocido(c);
+      // Lo que ya se escribió manda sobre lo guardado.
+      setD((p) => ({ ...p, cliente: completar(p.cliente, c) }));
+    }, 400);
+    return () => {
+      vigente = false;
+      clearTimeout(espera);
+    };
+  }, [tipoDoc, numeroDoc]);
+  /** Con otro documento es otra persona: se quitan los datos que se habían cargado. */
+  function documento(parche: Partial<ClienteNuevo>) {
+    setD((p) => ({ ...p, cliente: { ...(conocido ? retirar(p.cliente, conocido) : p.cliente), ...parche } }));
+    setConocido(null);
+  }
   const linea = (i: number, parche: Partial<LineaNueva>) =>
     setD((p) => ({ ...p, lineas: p.lineas.map((l, j) => (j === i ? { ...l, ...parche } : l)) }));
 
@@ -331,6 +370,32 @@ function Formulario({
 
       <section className="flex flex-col gap-3">
         <div className="es-caption-label">Cliente</div>
+        <SegmentedControl
+          className="self-start"
+          label="Tipo de documento"
+          options={DOCUMENTOS}
+          value={d.cliente.tipoDoc}
+          onChange={(v) => documento({ tipoDoc: v as TipoDocumento })}
+        />
+        <TextField
+          className="max-w-none"
+          label="Número de documento"
+          placeholder={d.electronica ? undefined : "Opcional"}
+          autoComplete="off"
+          hint={
+            d.cliente.tipoDoc === "nit"
+              ? "Con el dígito de verificación, por ejemplo 900123456-7."
+              : "Con el documento, el cliente queda guardado para la próxima venta."
+          }
+          value={d.cliente.documento}
+          onChange={(e) => documento({ documento: e.target.value })}
+          error={error("documento")}
+        />
+        {conocido ? (
+          <div className="callout rounded-md bg-surface-sunken p-3" role="status">
+            <b>Cliente registrado.</b> Cargamos sus datos; si algo cambió, corrígelo aquí.
+          </div>
+        ) : null}
         <TextField
           className="max-w-none"
           label="Nombre o razón social"
@@ -354,22 +419,6 @@ function Formulario({
             </span>
           </span>
         </button>
-        <SegmentedControl
-          className="self-start"
-          label="Tipo de documento"
-          options={DOCUMENTOS}
-          value={d.cliente.tipoDoc}
-          onChange={(v) => cliente({ tipoDoc: v as TipoDocumento })}
-        />
-        <TextField
-          className="max-w-none"
-          label="Número de documento"
-          placeholder={d.electronica ? undefined : "Opcional"}
-          hint={d.cliente.tipoDoc === "nit" ? "Con el dígito de verificación, por ejemplo 900123456-7." : undefined}
-          value={d.cliente.documento}
-          onChange={(e) => cliente({ documento: e.target.value })}
-          error={error("documento")}
-        />
         <TextField
           className="max-w-none"
           label="Correo"
@@ -395,6 +444,17 @@ function Formulario({
           value={d.cliente.dir}
           onChange={(e) => cliente({ dir: e.target.value })}
         />
+        {d.cliente.tipoDoc === "nit" ? null : (
+          <TextField
+            className="max-w-none"
+            label="Fecha de nacimiento"
+            type="date"
+            hint="Opcional"
+            value={d.cliente.nacimiento}
+            onChange={(e) => cliente({ nacimiento: e.target.value })}
+            error={error("nacimiento")}
+          />
+        )}
       </section>
 
       <section className="flex flex-col gap-3">

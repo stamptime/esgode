@@ -5,6 +5,8 @@ import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuari
 import { MAX_GARANTIA } from "@/lib/ventas";
 import { claveCoincide, hashClave } from "./clave";
 import { sql } from "./db";
+import { Invalido } from "./conSesion";
+import { nombreValido, usuarioValido } from "./usuarioValido";
 import { abrirSesion, cerrarSesion, usuarioActual } from "./sesion";
 
 // Todas las acciones son endpoints públicos: cada una verifica la sesión y el rol.
@@ -26,7 +28,8 @@ async function leerDatos(rol: Rol): Promise<Datos> {
             tipo, tasa::float8 as tasa, plazos, inicial_min as "inicialMin", activa,
             actualizado_en as "actualizadoEn", actualizado_por as "actualizadoPor"
           from tasas order by orden`,
-      sql`select id, usuario, nombre, rol, activo from usuarios order by lower(nombre)`,
+      sql`select id, usuario, nombre, rol, activo, cedula, correo, direccion,
+            coalesce(nacimiento::text, '') as nacimiento from usuarios order by lower(nombre)`,
       sql`select tasa_contratos::float8 as tasa, usura::float8 as usura from ajustes where id = 1`,
     ],
     { readOnly: true },
@@ -93,14 +96,6 @@ async function comoAdmin(escribir: (admin: Usuario) => Promise<string | void>): 
     console.error(e);
     return { ok: false, error: "No se pudo guardar. Revisa tu conexión y vuelve a intentar." };
   }
-}
-
-class Invalido extends Error {}
-
-function nombreValido(nombre: unknown): string {
-  const limpio = String(nombre ?? "").trim();
-  if (!limpio || limpio.length > 80) throw new Invalido("Escribe un nombre de hasta 80 caracteres.");
-  return limpio;
 }
 
 export async function crearCategoria(nombre: string) {
@@ -249,26 +244,14 @@ export async function eliminarTasa(id: string) {
 
 /* ---------- Usuarios y roles ---------- */
 
-function usuarioValido(u: UsuarioEditable, claveObligatoria: boolean) {
-  const usuario = String(u.usuario ?? "")
-    .trim()
-    .toLowerCase();
-  if (!/^[a-z0-9._-]{3,40}$/.test(usuario))
-    throw new Invalido("Escribe el usuario en minúsculas, sin espacios ni tildes, por ejemplo nombre.apellido.");
-  if (!["admin", "staff", "asesor"].includes(u.rol)) throw new Invalido("Elige el rol del usuario.");
-  const clave = String(u.clave ?? "");
-  if ((claveObligatoria || clave) && (clave.length < 8 || clave.length > 100))
-    throw new Invalido("Escribe una contraseña de al menos 8 caracteres.");
-  return { usuario, nombre: nombreValido(u.nombre), rol: u.rol, activo: u.activo === true, clave };
-}
-
 export async function crearUsuario(datos: UsuarioEditable) {
   return comoAdmin(async () => {
     const u = usuarioValido(datos, true);
     const id = randomUUID();
     await sql`
-      insert into usuarios (id, usuario, nombre, rol, activo, clave_hash)
-      values (${id}, ${u.usuario}, ${u.nombre}, ${u.rol}, ${u.activo}, ${hashClave(u.clave)})`;
+      insert into usuarios (id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)
+      values (${id}, ${u.usuario}, ${u.nombre}, ${u.rol}, ${u.activo}, ${hashClave(u.clave)},
+        ${u.cedula}, ${u.correo}, ${u.direccion}, ${u.nacimiento || null}::date)`;
     return id;
   });
 }
@@ -283,6 +266,7 @@ export async function actualizarUsuario(id: string, datos: UsuarioEditable) {
       );
     await sql`
       update usuarios set usuario = ${u.usuario}, nombre = ${u.nombre}, rol = ${u.rol}, activo = ${u.activo},
+        cedula = ${u.cedula}, correo = ${u.correo}, direccion = ${u.direccion}, nacimiento = ${u.nacimiento || null}::date,
         clave_hash = coalesce(${u.clave ? hashClave(u.clave) : null}, clave_hash)
       where id = ${id}`;
   });

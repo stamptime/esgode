@@ -1,11 +1,13 @@
 "use client";
 
 import { Catalogo } from "@/components/admin/Catalogo";
+import { Invitaciones } from "@/components/admin/Invitaciones";
 import { Badge } from "@/components/ui";
 import { actualizarUsuario, crearUsuario, eliminarUsuario, useStore } from "@/lib/store";
-import type { Rol, Usuario } from "@/lib/types";
+import { ROL, erroresFicha, limpiarFicha } from "@/lib/usuarios";
+import type { FichaUsuario, Rol, Usuario } from "@/lib/types";
 
-const ROL: Record<Rol, string> = { admin: "Administrador", staff: "Staff", asesor: "Asesor de ventas" };
+type Fila = Usuario & FichaUsuario;
 
 export default function UsuariosPage() {
   const { listo, usuarios, usuario: yo } = useStore();
@@ -16,7 +18,7 @@ export default function UsuariosPage() {
   );
 
   return (
-    <Catalogo<Usuario>
+    <Catalogo<Fila>
       titulo="Usuarios y roles"
       subtitulo="Quién puede ingresar y qué puede hacer cada persona."
       textos={{
@@ -25,12 +27,13 @@ export default function UsuariosPage() {
         guardar: "Guardar usuario",
         eliminar: "Eliminar usuario",
         conservar: "Conservar usuario",
-        buscar: "Buscar nombre o usuario",
+        buscar: "Buscar nombre, usuario o cédula",
         vacio: "Aún no hay usuarios. Crea el primero con «Nuevo usuario».",
       }}
       columnas={[
         { key: "nombre", label: "Nombre", render: (u) => (u.id === yo?.id ? `${u.nombre} (tú)` : u.nombre) },
         { key: "usuario", label: "Usuario", mono: true },
+        { key: "cedula", label: "Cédula", render: (u) => u.cedula || "—" },
         { key: "rol", label: "Rol", render: (u) => ROL[u.rol] },
         { key: "activo", label: "Estado", render: estado },
       ]}
@@ -39,11 +42,21 @@ export default function UsuariosPage() {
         detalle: `${u.usuario} · ${ROL[u.rol]}`,
         lado: u.activo ? null : estado(u),
       })}
+      extra={<Invitaciones />}
       filas={usuarios}
-      textoDe={(u) => `${u.nombre} ${u.usuario} ${ROL[u.rol]}`}
+      textoDe={(u) => `${u.nombre} ${u.usuario} ${ROL[u.rol]} ${u.cedula} ${u.correo}`}
       nombreDe={(u) => u.nombre}
       campos={[
         { clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Nombre Apellido" },
+        { clave: "cedula", etiqueta: "Cédula", tipo: "texto", placeholder: "Opcional" },
+        { clave: "correo", etiqueta: "Correo", tipo: "texto", placeholder: "Opcional" },
+        { clave: "direccion", etiqueta: "Dirección", tipo: "texto", placeholder: "Opcional" },
+        {
+          clave: "nacimiento",
+          etiqueta: "Fecha de cumpleaños",
+          tipo: "fecha",
+          ayuda: "Opcional. Con el año de nacimiento.",
+        },
         {
           clave: "usuario",
           etiqueta: "Usuario",
@@ -74,13 +87,17 @@ export default function UsuariosPage() {
       ]}
       valoresDe={(u) => ({
         nombre: u?.nombre ?? "",
+        cedula: u?.cedula ?? "",
+        correo: u?.correo ?? "",
+        direccion: u?.direccion ?? "",
+        nacimiento: u?.nacimiento ?? "",
         usuario: u?.usuario ?? "",
         rol: u?.rol ?? "asesor",
         clave: "",
         activo: u?.activo ?? true,
       })}
       validar={(v, actual) => {
-        const errores: Record<string, string> = {};
+        const errores = erroresFicha(limpiarFicha(v));
         const usuario = String(v.usuario).trim().toLowerCase();
         const clave = String(v.clave);
         if (!String(v.nombre).trim()) errores.nombre = "Escribe el nombre de la persona, por ejemplo Laura Pérez.";
@@ -105,6 +122,7 @@ export default function UsuariosPage() {
           rol: v.rol as Rol,
           activo: v.activo === true,
           clave: String(v.clave) || undefined,
+          ...limpiarFicha(v),
         };
         if (!actual) return crearUsuario(datos);
         return actualizarUsuario(actual.id, datos);

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  claveDocumento,
   erroresVenta,
   garantiaHasta,
   textoGarantia,
   estadoVenta,
   limpiarVenta,
+  nacimientoValido,
   numeroVenta,
   porCobrar,
   resolverCatalogo,
@@ -27,7 +29,7 @@ const linea = (parche: Partial<LineaNueva> = {}): LineaNueva => ({
 });
 
 const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
-  cliente: { nombre: "Laura Pérez", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
+  cliente: { nombre: "Laura Pérez", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "", nacimiento: "" },
   lineas: [linea()],
   medio: "efectivo",
   pago: "pagada",
@@ -177,5 +179,27 @@ describe("pago", () => {
       ["Luis", 300, 300],
       ["Ana", 150, 50],
     ]);
+  });
+});
+
+describe("cliente", () => {
+  const con = (parche: Partial<VentaNueva["cliente"]>) => venta({ cliente: { ...venta().cliente, ...parche } });
+  it("reconoce el mismo documento con puntos, guiones o espacios", () => {
+    expect(claveDocumento("1.118.000-111 ")).toBe("1118000111");
+    expect(claveDocumento("ab 12345")).toBe("AB12345");
+  });
+  it("la fecha de nacimiento existe, no es futura y necesita el documento", () => {
+    const hoy = new Date("2026-12-28T12:00:00Z");
+    for (const f of ["1990-05-03", "2000-02-29", "2026-12-28"]) expect(nacimientoValido(f, hoy)).toBe(true);
+    for (const f of ["2026-12-29", "2001-02-29", "1899-12-31", "03/05/1990", ""])
+      expect(nacimientoValido(f, hoy)).toBe(false);
+    expect(erroresVenta(con({ documento: "1118000111", nacimiento: "1990-05-03" }))).toEqual({});
+    expect(Object.keys(erroresVenta(con({ nacimiento: "1990-05-03" })))).toEqual(["documento"]);
+    expect(Object.keys(erroresVenta(con({ documento: "1118000111", nacimiento: "2990-01-01" })))).toEqual([
+      "nacimiento",
+    ]);
+  });
+  it("una empresa no lleva fecha de nacimiento", () => {
+    expect(limpiarVenta(con({ tipoDoc: "nit", nacimiento: "1990-05-03" })).cliente.nacimiento).toBe("");
   });
 });

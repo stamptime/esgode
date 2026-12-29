@@ -2,7 +2,16 @@
 
 import { randomUUID } from "node:crypto";
 import type { Usuario, Venta, VentaNueva } from "@/lib/types";
-import { EMISOR, IVA, erroresVenta, limpiarVenta, resolverCatalogo, totalesVenta, type Catalogo } from "@/lib/ventas";
+import {
+  EMISOR,
+  IVA,
+  claveDocumento,
+  erroresVenta,
+  limpiarVenta,
+  resolverCatalogo,
+  totalesVenta,
+  type Catalogo,
+} from "@/lib/ventas";
 import { ADMIN, Invalido, VENTAS, conSesion } from "./conSesion";
 import { sql } from "./db";
 
@@ -91,6 +100,8 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
     // Reintento de una venta que sí quedó registrada: se devuelve esa, sin tocar el catálogo.
     if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leer(id, u) };
     const { total } = totalesVenta(v.lineas);
+    const { nacimiento, ...cliente } = v.cliente; // la fecha queda solo en la base de clientes
+    const clave = claveDocumento(cliente.documento);
     const [categorias, marcas, productos] = await sql.transaction(
       [
         sql`select id, nombre from categorias order by orden`,
@@ -118,11 +129,26 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
             pago, pagado_en, pagado_por)
           select ${id}, ${EMISOR}, a.anio,
             (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
-            ${JSON.stringify(v.cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
+            ${JSON.stringify(cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
             ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id},
             ${v.pago}, ${v.pago === "pagada" ? new Date().toISOString() : null}::timestamptz, ${v.pago === "pagada" ? u.nombre : null}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
           on conflict (id) do nothing`,
+          // El cliente queda para la próxima venta; un dato en blanco no borra el que ya estaba.
+          ...(clave
+            ? [
+                sql`
+          insert into clientes (id, tipo_doc, documento, clave, nombre, correo, cel, dir, nacimiento)
+          values (${randomUUID()}, ${cliente.tipoDoc}, ${cliente.documento}, ${clave}, ${cliente.nombre}, ${cliente.correo},
+            ${cliente.cel}, ${cliente.dir}, ${nacimiento || null}::date)
+          on conflict (tipo_doc, clave) do update set
+            documento = excluded.documento, nombre = excluded.nombre,
+            correo = coalesce(nullif(excluded.correo, ''), clientes.correo),
+            cel = coalesce(nullif(excluded.cel, ''), clientes.cel),
+            dir = coalesce(nullif(excluded.dir, ''), clientes.dir),
+            nacimiento = coalesce(excluded.nacimiento, clientes.nacimiento), actualizado_en = now()`,
+              ]
+            : []),
         ]);
         break;
       } catch (e) {

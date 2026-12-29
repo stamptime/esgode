@@ -182,6 +182,52 @@ const MIGRACIONES = {
       add column if not exists pagado_por text,
       add column if not exists cambios int not null default 0`,
   ],
+  // `clave` es el documento sin puntos, guiones ni espacios (claveDocumento en src/lib/ventas.ts).
+  "2026-12-clientes": [
+    sql`create table if not exists clientes (
+      id text primary key,
+      tipo_doc text not null check (tipo_doc in ('cc', 'nit', 'ce', 'pasaporte')),
+      documento text not null,
+      clave text not null check (clave <> ''),
+      nombre text not null,
+      correo text not null default '',
+      cel text not null default '',
+      dir text not null default '',
+      nacimiento date,
+      creado_en timestamptz not null default now(),
+      actualizado_en timestamptz not null default now(),
+      unique (tipo_doc, clave))`,
+    // Los clientes de las ventas ya registradas, con los datos de su venta más reciente.
+    sql`insert into clientes (id, tipo_doc, documento, clave, nombre, correo, cel, dir, creado_en)
+      select distinct on (tipo, clave) gen_random_uuid()::text, tipo, documento, clave, nombre, correo, cel, dir, creado_en
+      from (select cliente->>'tipoDoc' as tipo, cliente->>'documento' as documento,
+          regexp_replace(upper(cliente->>'documento'), '[^A-Z0-9]', '', 'g') as clave, cliente->>'nombre' as nombre,
+          coalesce(cliente->>'correo', '') as correo, coalesce(cliente->>'cel', '') as cel,
+          coalesce(cliente->>'dir', '') as dir, creado_en
+        from ventas) v
+      where clave <> ''
+      order by tipo, clave, creado_en desc
+      on conflict (tipo_doc, clave) do nothing`,
+  ],
+  "2026-12-ficha-usuarios": [
+    sql`alter table usuarios
+      add column if not exists cedula text not null default '',
+      add column if not exists correo text not null default '',
+      add column if not exists direccion text not null default '',
+      add column if not exists nacimiento date`,
+  ],
+  // Del link solo se guarda el hash: quien lea la base no puede usarlo.
+  "2026-12-invitaciones": [
+    sql`create table if not exists invitaciones (
+      id text primary key,
+      token_hash text not null unique,
+      rol text not null check (rol in ('admin', 'staff', 'asesor')),
+      creado_por text not null,
+      creado_en timestamptz not null default now(),
+      vence_en timestamptz not null,
+      usada_en timestamptz,
+      usuario_id text)`,
+  ],
 };
 
 async function migrar() {

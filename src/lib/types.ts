@@ -12,6 +12,22 @@ export interface Usuario {
   activo: boolean;
 }
 
+/** Datos personales de quien usa la cuenta; opcionales y solo los ve administración. */
+export interface FichaUsuario {
+  cedula: string; // solo números
+  correo: string;
+  direccion: string;
+  nacimiento: string; // "1990-05-03" · "" sin dato
+}
+
+/** Link de registro sin usar. */
+export interface Invitacion {
+  id: string;
+  rol: Rol;
+  creadoPor: string;
+  venceEn: string;
+}
+
 export interface Categoria {
   id: string;
   nombre: string;
@@ -62,12 +78,12 @@ export interface Datos {
   financieras: Financiera[];
   productos: Producto[];
   tasas: Tasa[];
-  usuarios: Usuario[]; // solo llega a los admin; vacío para staff
+  usuarios: (Usuario & FichaUsuario)[]; // solo llega a los admin; vacío para staff
   ajustes: AjustesContratos;
 }
 
 /** Lo que el admin escribe de un usuario; sin `clave` se conserva la contraseña. */
-export type UsuarioEditable = Omit<Usuario, "id"> & { clave?: string };
+export type UsuarioEditable = Omit<Usuario, "id"> & FichaUsuario & { clave?: string };
 
 /* ---------- Contratos ---------- */
 
@@ -207,15 +223,26 @@ export interface LineaNueva extends LineaVenta {
 /** Lo que el asesor llena en el formulario. */
 export type EstadoPago = "pagada" | "pendiente";
 
+export interface ClienteVenta {
+  nombre: string;
+  tipoDoc: TipoDocumento;
+  documento: string;
+  correo: string;
+  cel: string;
+  dir: string;
+}
+/** Con lo que se guarda en la base de clientes; el comprobante no lleva la fecha de nacimiento. */
+export interface ClienteNuevo extends ClienteVenta {
+  nacimiento: string; // "1990-05-03" · "" sin dato
+}
+export interface Cliente extends ClienteNuevo {
+  id: string;
+  compras: number; // ventas sin anular
+  comprado: number;
+}
+
 export interface VentaNueva {
-  cliente: {
-    nombre: string;
-    tipoDoc: TipoDocumento;
-    documento: string;
-    correo: string;
-    cel: string;
-    dir: string;
-  };
+  cliente: ClienteNuevo;
   lineas: LineaNueva[];
   medio: MedioPago;
   pago: EstadoPago | ""; // "" mientras no se elige
@@ -224,7 +251,8 @@ export interface VentaNueva {
 }
 
 /** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
-export interface Venta extends Omit<VentaNueva, "electronica" | "lineas" | "pago"> {
+export interface Venta extends Omit<VentaNueva, "cliente" | "electronica" | "lineas" | "pago"> {
+  cliente: ClienteVenta;
   pago: EstadoPago;
   pagadoEn: string | null;
   pagadoPor: string | null;
