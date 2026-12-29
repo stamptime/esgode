@@ -9,6 +9,8 @@ import type { Acreedor, LineaVenta, MedioPago, TipoDocumento, Venta, VentaNueva 
 /** Los precios incluyen IVA; la tarifa se guarda con cada venta. */
 export const IVA = 19;
 export const MAX_LINEAS = 20;
+/** Todas las ventas las hace ELEX COMPANY SAS; no se elige en el formulario. */
+export const EMISOR: Acreedor = "elex";
 
 /** Quién vende, con lo que va en el encabezado del comprobante. */
 export const EMISORES: Record<Acreedor, { nombre: string; razon: string; documento: string; contacto: string }> = {
@@ -90,7 +92,6 @@ const CORREO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** Errores por campo; cada uno dice cómo corregirlo. Los de una línea llevan su posición: `precio0`. */
 export function erroresVenta(v: VentaNueva): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!v.emisor) e.emisor = "Elige quién vende.";
   if (!v.lineas.length) e.lineas = "Agrega al menos un producto.";
   v.lineas.forEach((l, i) => {
     if (!l.descripcion) e[`descripcion${i}`] = "Escribe el producto.";
@@ -124,7 +125,6 @@ const entero = (v: unknown, max: number) => {
 export function limpiarVenta(v: VentaNueva): VentaNueva {
   const c = v?.cliente ?? ({} as VentaNueva["cliente"]);
   return {
-    emisor: (["elex", "esmer"] as const).find((x) => x === v?.emisor) ?? null,
     cliente: {
       nombre: texto(c.nombre, 120),
       tipoDoc: DOCUMENTOS.find((d) => d.value === c.tipoDoc)?.value ?? "cc",

@@ -12,8 +12,7 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   const registrar = staff.getByRole("button", { name: "Registrar venta" });
 
   await registrar.click();
-  await expect(staff.getByText("Elige quién vende.")).toBeVisible();
-  await staff.getByRole("radio", { name: "Esgode · ELEX" }).click();
+  await expect(staff.getByText("Agrega al menos un producto.")).toBeVisible();
   await staff.getByLabel("Agregar producto").fill("Cargador de prueba");
   await staff.getByRole("button", { name: "Agregar «Cargador de prueba» sin catálogo" }).click();
   await staff.getByLabel("Cantidad", { exact: true }).fill("2");

@@ -3,7 +3,6 @@ import { erroresVenta, estadoVenta, limpiarVenta, numeroVenta, totalesVenta } fr
 import type { VentaNueva } from "@/lib/types";
 
 const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
-  emisor: "elex",
   cliente: { nombre: "Laura Pérez", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
   lineas: [{ productoId: null, descripcion: "Cargador", detalle: "", cantidad: 2, precio: 59_500 }],
   medio: "efectivo",
@@ -42,19 +41,17 @@ describe("validación", () => {
   it("con factura electrónica exige documento y correo", () => {
     expect(Object.keys(erroresVenta(venta({ electronica: true })))).toEqual(["documento", "correo"]);
   });
-  it("exige emisor, productos, cantidad y precio", () => {
-    expect(Object.keys(erroresVenta(venta({ emisor: null, lineas: [] })))).toEqual(["emisor", "lineas"]);
+  it("exige productos, cantidad y precio", () => {
+    expect(Object.keys(erroresVenta(venta({ lineas: [] })))).toEqual(["lineas"]);
     const l = { productoId: null, descripcion: "", detalle: "", cantidad: 0, precio: 0 };
     expect(Object.keys(erroresVenta(venta({ lineas: [l] })))).toEqual(["descripcion0", "cantidad0", "precio0"]);
   });
   it("limpia lo que llega con otra forma sin dejar pasar valores negativos", () => {
     const sucia = {
-      emisor: "otro",
       lineas: [{ descripcion: " Cable ", cantidad: -2, precio: "x" }],
       electronica: "sí",
     } as unknown as VentaNueva;
     const v = limpiarVenta(sucia);
-    expect(v.emisor).toBeNull();
     expect(v.electronica).toBe(false);
     expect(v.lineas[0]).toEqual({ productoId: null, descripcion: "Cable", detalle: "", cantidad: 0, precio: 0 });
   });

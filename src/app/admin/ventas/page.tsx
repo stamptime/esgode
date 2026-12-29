@@ -18,7 +18,6 @@ import { cop, esHoy, fechaHora } from "@/lib/formato";
 import { pedir } from "@/lib/useContrato";
 import {
   ESTADOS_VENTA,
-  EMISORES,
   documentoCliente,
   estadoVenta,
   nombreMedio,
@@ -231,7 +230,6 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
       </section>
 
       <section className="callout flex flex-col gap-1 text-ink-secondary">
-        <div>Vende: {EMISORES[v.emisor].nombre}</div>
         <div>Pago: {nombreMedio(v.medio)}</div>
         <div>
           Registrada {fechaHora(v.creadoEn)} por {v.creadoPor}

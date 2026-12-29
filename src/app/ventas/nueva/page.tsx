@@ -9,7 +9,6 @@ import { useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import {
   DOCUMENTOS,
-  EMISORES,
   IVA,
   MAX_LINEAS,
   MEDIOS,
@@ -19,13 +18,12 @@ import {
   valorLinea,
 } from "@/lib/ventas";
 import { crearVenta } from "@/server/ventas";
-import type { Acreedor, Datos, LineaVenta, MedioPago, Producto, TipoDocumento, Usuario, VentaNueva } from "@/lib/types";
+import type { Datos, LineaVenta, MedioPago, Producto, TipoDocumento, Usuario, VentaNueva } from "@/lib/types";
 
 // Nueva venta en una sola pantalla: productos, cliente, pago y si el cliente
 // pide factura electrónica. Al registrarla queda numerada y ya no se edita.
 
 const VACIA: VentaNueva = {
-  emisor: null,
   cliente: { nombre: "", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
   lineas: [],
   medio: "efectivo",
@@ -117,18 +115,6 @@ function Formulario({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
         </>
       }
     >
-      <section className="flex flex-col gap-2">
-        <div className="es-caption-label">Quién vende</div>
-        <SegmentedControl
-          className="self-start"
-          label="Quién vende"
-          options={(["elex", "esmer"] as const).map((k) => ({ value: k, label: EMISORES[k].nombre }))}
-          value={d.emisor ?? ""}
-          onChange={(v) => cambiar({ emisor: v as Acreedor })}
-        />
-        {error("emisor") ? <div className="footnote text-danger-text">{error("emisor")}</div> : null}
-      </section>
-
       <section className="flex flex-col gap-3">
         <div className="es-caption-label">Productos</div>
         {d.lineas.map((l, i) => (

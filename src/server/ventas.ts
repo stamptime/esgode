@@ -1,7 +1,7 @@
 "use server";
 
 import type { Venta, VentaNueva } from "@/lib/types";
-import { IVA, erroresVenta, limpiarVenta, totalesVenta } from "@/lib/ventas";
+import { EMISOR, IVA, erroresVenta, limpiarVenta, totalesVenta } from "@/lib/ventas";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 
@@ -54,8 +54,8 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
         // El año es el de Colombia: el servidor corre en UTC.
         await sql`
           insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id)
-          select ${id}, ${v.emisor}, a.anio,
-            (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${v.emisor} and anio = a.anio),
+          select ${id}, ${EMISOR}, a.anio,
+            (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
             ${JSON.stringify(v.cliente)}::jsonb, ${JSON.stringify(v.lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
             ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a

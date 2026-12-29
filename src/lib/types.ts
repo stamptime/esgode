@@ -194,7 +194,6 @@ export interface LineaVenta {
 
 /** Lo que el asesor llena en el formulario. */
 export interface VentaNueva {
-  emisor: Acreedor | null; // quién vende; se elige en cada venta
   cliente: {
     nombre: string;
     tipoDoc: TipoDocumento;
@@ -210,9 +209,9 @@ export interface VentaNueva {
 }
 
 /** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
-export interface Venta extends Omit<VentaNueva, "emisor" | "electronica"> {
+export interface Venta extends Omit<VentaNueva, "electronica"> {
   id: string;
-  emisor: Acreedor;
+  emisor: Acreedor; // siempre ELEX en las ventas nuevas
   anio: number;
   numero: number; // consecutivo por emisor y año
   iva: number; // tarifa en %, incluida en los precios
