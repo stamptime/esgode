@@ -16,10 +16,14 @@ export type RespuestaVentas = { ok: true; ventas: Venta[] } | { ok: false; error
 const COLUMNAS = sql.unsafe(`
   id, emisor, anio, numero, cliente, lineas, medio, notas, iva::float8 as iva, total::float8 as total, electronica,
   factura_numero as "facturaNumero", anulada, motivo_anulacion as "motivoAnulacion",
-  creado_en as "creadoEn", creado_por as "creadoPor"`);
+  pago, pagado_en as "pagadoEn", pagado_por as "pagadoPor", creado_en as "creadoEn", creado_por as "creadoPor"`);
 
 const aVenta = (f: Record<string, unknown>) =>
-  ({ ...f, creadoEn: new Date(f.creadoEn as string | Date).toISOString() }) as Venta;
+  ({
+    ...f,
+    creadoEn: new Date(f.creadoEn as string | Date).toISOString(),
+    pagadoEn: f.pagadoEn ? new Date(f.pagadoEn as string | Date).toISOString() : null,
+  }) as Venta;
 
 /** La venta, si el usuario puede verla: el asesor solo ve las que registró. */
 async function leer(id: string, u: Usuario): Promise<Venta> {
@@ -43,6 +47,37 @@ export async function listarVentas(): Promise<RespuestaVentas> {
           ? await sql`select ${COLUMNAS} from ventas where creado_por_id = ${u.id} order by creado_en desc`
           : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
     return { ventas: filas.map(aVenta) };
+  });
+}
+
+/**
+ * Para seguir el registro en vivo: devuelve las ventas solo si algo cambió desde `version`.
+ * La versión se lee antes que la lista: si entra una venta en medio, la siguiente consulta la trae.
+ */
+export async function sincronizarVentas(
+  version: number | null,
+): Promise<{ ok: true; version: number; ventas: Venta[] | null } | { ok: false; error: string; sinSesion?: boolean }> {
+  return conSesion(ADMIN, async () => {
+    const [f] = await sql`select (count(*) + coalesce(sum(cambios), 0))::int as version from ventas`;
+    if (f.version === version) return { version: f.version as number, ventas: null };
+    const filas = await sql`select ${COLUMNAS} from ventas order by creado_en desc`;
+    return { version: f.version as number, ventas: filas.map(aVenta) };
+  });
+}
+
+/** Quien vende puede marcar como pagada una venta que ve; devolverla a pendiente es de administración. */
+export async function marcarPago(id: string, pagada: boolean): Promise<RespuestaVenta> {
+  return conSesion(VENTAS, async (u) => {
+    const venta = await leer(id, u);
+    if (venta.anulada) throw new Invalido("Esta venta está anulada; su pago no se puede cambiar.");
+    if (pagada !== true && u.rol !== "admin") throw new Invalido("Solo administración puede devolverla a pendiente.");
+    if (pagada === true)
+      await sql`update ventas set pago = 'pagada', pagado_en = now(), pagado_por = ${u.nombre}, cambios = cambios + 1
+        where id = ${venta.id} and pago = 'pendiente' and not anulada`;
+    else
+      await sql`update ventas set pago = 'pendiente', pagado_en = null, pagado_por = null, cambios = cambios + 1
+        where id = ${venta.id} and pago = 'pagada' and not anulada`;
+    return { venta: await leer(id, u) };
   });
 }
 
@@ -79,11 +114,13 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
               values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia})`,
           ),
           sql`
-          insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id)
+          insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id,
+            pago, pagado_en, pagado_por)
           select ${id}, ${EMISOR}, a.anio,
             (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
             ${JSON.stringify(v.cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${total},
-            ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id}
+            ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id},
+            ${v.pago}, ${v.pago === "pagada" ? new Date().toISOString() : null}::timestamptz, ${v.pago === "pagada" ? u.nombre : null}
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
           on conflict (id) do nothing`,
         ]);
@@ -104,7 +141,7 @@ export async function marcarFacturada(id: string, numero: string): Promise<Respu
       .trim()
       .slice(0, 40);
     if (!n) throw new Invalido("Escribe el número de la factura electrónica.");
-    const filas = await sql`update ventas set electronica = 'emitida', factura_numero = ${n}
+    const filas = await sql`update ventas set electronica = 'emitida', factura_numero = ${n}, cambios = cambios + 1
       where id = ${String(id)} and electronica = 'pendiente' and not anulada returning id`;
     if (!filas.length) throw new Invalido("Esta venta no tiene una factura electrónica pendiente.");
     return { venta: await leer(id, u) };
@@ -118,7 +155,8 @@ export async function anularVenta(id: string, motivo: string): Promise<Respuesta
       .trim()
       .slice(0, 300);
     if (m.length < 5) throw new Invalido("Escribe el motivo de la anulación.");
-    const filas = await sql`update ventas set anulada = true, motivo_anulacion = ${`${m} (${u.nombre})`}
+    const filas = await sql`update ventas set anulada = true, motivo_anulacion = ${`${m} (${u.nombre})`},
+        cambios = cambios + 1
       where id = ${String(id)} and not anulada returning id`;
     if (!filas.length) throw new Invalido("Esta venta ya está anulada.");
     return { venta: await leer(id, u) };

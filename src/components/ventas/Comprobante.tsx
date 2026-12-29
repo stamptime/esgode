@@ -92,6 +92,7 @@ export function Comprobante({ venta: v }: { venta: Venta }) {
       <div className="doc-venta__notas">
         <div>
           <b>Forma de pago:</b> {nombreMedio(v.medio)}
+          {v.anulada ? null : v.pago === "pagada" ? " · Pagada" : " · Pendiente de pago"}
         </div>
         <div>
           <b>Atendido por:</b> {v.creadoPor}

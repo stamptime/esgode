@@ -6,10 +6,11 @@ import { useParams } from "next/navigation";
 import { Aviso } from "@/components/contratos/Marco";
 import { Badge, Button, Icon } from "@/components/ui";
 import { Comprobante } from "@/components/ventas/Comprobante";
+import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
-import { ESTADOS_VENTA, estadoVenta, numeroVenta, resumenVenta } from "@/lib/ventas";
-import { obtenerVenta } from "@/server/ventas";
+import { ESTADOS_VENTA, estadoVenta, numeroVenta, porCobrar, resumenVenta } from "@/lib/ventas";
+import { marcarPago, obtenerVenta } from "@/server/ventas";
 import type { Venta } from "@/lib/types";
 
 // Comprobante de una venta. El PDF sale de la impresión del navegador
@@ -20,6 +21,7 @@ export default function VentaPage() {
   const { id } = useParams<{ id: string }>();
   const [venta, setVenta] = useState<Venta | null>(null);
   const [error, setError] = useState("");
+  const [ocupado, setOcupado] = useState(false);
   const [escala, setEscala] = useState(1);
 
   useEffect(() => {
@@ -58,6 +60,18 @@ export default function VentaPage() {
   const cel = venta.cliente.cel.replace(/\D/g, "");
   const destino = cel.length === 10 ? `57${cel}` : "";
 
+  async function pagada() {
+    setOcupado(true);
+    setError("");
+    try {
+      setVenta((await pedir(marcarPago(venta!.id, true))).venta);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
   function imprimir() {
     const titulo = document.title;
     document.title = `Comprobante ${numeroVenta(venta!)}`;
@@ -77,8 +91,21 @@ export default function VentaPage() {
         </Link>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
           <h1 className="headline m-0">Venta {numeroVenta(venta)}</h1>
-          <Badge tone={estado.tono}>{estado.nombre}</Badge>
+          <div className="flex flex-wrap gap-1.5">
+            <Badge tone={estado.tono}>{estado.nombre}</Badge>
+            <EstadoPagoBadge venta={venta} />
+          </div>
+          {error ? (
+            <div className="callout text-danger-text" role="alert">
+              {error}
+            </div>
+          ) : null}
         </div>
+        {porCobrar(venta) ? (
+          <Button variant="secondary" icon="check" className="max-sm:w-full" disabled={ocupado} onClick={pagada}>
+            Marcar como pagada
+          </Button>
+        ) : null}
         <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
           {venta.anulada ? null : (
             <a

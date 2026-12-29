@@ -6,7 +6,9 @@ import {
   estadoVenta,
   limpiarVenta,
   numeroVenta,
+  porCobrar,
   resolverCatalogo,
+  resumenPagos,
   totalesVenta,
 } from "@/lib/ventas";
 import type { LineaNueva, VentaNueva } from "@/lib/types";
@@ -28,6 +30,7 @@ const venta = (parche: Partial<VentaNueva> = {}): VentaNueva => ({
   cliente: { nombre: "Laura Pérez", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
   lineas: [linea()],
   medio: "efectivo",
+  pago: "pagada",
   notas: "",
   electronica: false,
   ...parche,
@@ -143,5 +146,36 @@ describe("garantía", () => {
   it("es opcional y tiene un máximo", () => {
     expect(erroresVenta(venta({ lineas: [linea()] }))).toEqual({});
     expect(Object.keys(erroresVenta(venta({ lineas: [linea({ garantia: 61 })] })))).toEqual(["garantia0"]);
+  });
+});
+
+describe("pago", () => {
+  const v = (total: number, pago: "pagada" | "pendiente", creadoPor = "Ana", anulada = false) => ({
+    total,
+    pago,
+    creadoPor,
+    anulada,
+  });
+  it("hay que decir si ya pagó; un valor desconocido no cuenta", () => {
+    expect(Object.keys(erroresVenta(venta({ pago: "" })))).toEqual(["pago"]);
+    expect(limpiarVenta({ ...venta(), pago: "otra" as never }).pago).toBe("");
+  });
+  it("una venta anulada no se cobra", () => {
+    expect(porCobrar(v(1, "pendiente"))).toBe(true);
+    expect(porCobrar(v(1, "pendiente", "Ana", true))).toBe(false);
+    expect(porCobrar(v(1, "pagada"))).toBe(false);
+  });
+  it("el resumen separa pagado y pendiente, por asesor y sin las anuladas", () => {
+    const r = resumenPagos([
+      v(100, "pagada"),
+      v(50, "pendiente"),
+      v(300, "pendiente", "Luis"),
+      v(999, "pagada", "Eva", true),
+    ]);
+    expect(r).toMatchObject({ ventas: 3, total: 450, pagado: 100, pendiente: 350, pendientes: 2 });
+    expect(r.asesores.map((a) => [a.nombre, a.total, a.pendiente])).toEqual([
+      ["Luis", 300, 300],
+      ["Ana", 150, 50],
+    ]);
   });
 });

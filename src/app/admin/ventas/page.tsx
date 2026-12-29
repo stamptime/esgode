@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { ListaMovil, VolverALista, claseInspector } from "@/components/admin/movil";
@@ -15,33 +15,37 @@ import {
   type DataColumn,
 } from "@/components/ui";
 import { cop, esHoy, fechaHora } from "@/lib/formato";
+import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { pedir } from "@/lib/useContrato";
+import { useVentasEnVivo } from "@/lib/useVentasEnVivo";
 import {
   ESTADOS_VENTA,
   documentoCliente,
   estadoVenta,
   nombreMedio,
   numeroVenta,
+  porCobrar,
+  sumaVentas,
   textoGarantia,
   valorLinea,
   type EstadoVenta,
 } from "@/lib/ventas";
-import { anularVenta, listarVentas, marcarFacturada, type RespuestaVenta } from "@/server/ventas";
+import { anularVenta, marcarFacturada, marcarPago, type RespuestaVenta } from "@/server/ventas";
 import type { Venta } from "@/lib/types";
 
 // Registro de ventas: buscar, ver las facturas electrónicas pendientes,
 // marcarlas como emitidas y anular con motivo.
 
-type Filtro = "todas" | EstadoVenta;
+type Filtro = "todas" | "porcobrar" | EstadoVenta;
 const FILTROS: { value: Filtro; label: string }[] = [
   { value: "todas", label: "Todas" },
+  { value: "porcobrar", label: "Por cobrar" },
   { value: "porfacturar", label: "Por facturar" },
   { value: "facturada", label: "Facturadas" },
   { value: "anulada", label: "Anuladas" },
 ];
-const pasa = (v: Venta, f: Filtro) => f === "todas" || estadoVenta(v) === f;
+const pasa = (v: Venta, f: Filtro) => f === "todas" || (f === "porcobrar" ? porCobrar(v) : estadoVenta(v) === f);
 const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-const suma = (l: Venta[]) => l.reduce((a, v) => a + v.total, 0);
 const ventasTxt = (n: number) => `${n} ${n === 1 ? "venta" : "ventas"}`;
 
 const Estado = ({ venta }: { venta: Venta }) => {
@@ -58,21 +62,15 @@ const COLUMNAS: DataColumn<Venta>[] = [
     render: (v) => <span className="es-table__secondary">{fechaHora(v.creadoEn)}</span>,
   },
   { key: "total", label: "Total", align: "right", mono: true, render: (v) => cop(v.total) },
+  { key: "pago", label: "Pago", render: (v) => <EstadoPagoBadge venta={v} /> },
   { key: "estado", label: "Estado", render: (v) => <Estado venta={v} /> },
 ];
 
 export default function RegistroVentasPage() {
-  const [ventas, setVentas] = useState<Venta[] | null>(null);
-  const [error, setError] = useState("");
+  const { ventas, error, cambiar } = useVentasEnVivo();
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busqueda, setBusqueda] = useState("");
   const [selId, setSelId] = useState<string | null>(null);
-
-  useEffect(() => {
-    pedir(listarVentas())
-      .then((r) => setVentas(r.ventas))
-      .catch((e: Error) => setError(e.message));
-  }, []);
 
   if (!ventas) {
     return error ? (
@@ -130,8 +128,8 @@ export default function RegistroVentasPage() {
         </header>
 
         <div className="hidden grid-cols-3 gap-4 lg:grid">
-          <StatCard label="Ventas de hoy" value={cop(suma(deHoy))} hint={ventasTxt(deHoy.length)} />
-          <StatCard label="Ventas del mes" value={cop(suma(delMes))} hint={ventasTxt(delMes.length)} />
+          <StatCard label="Ventas de hoy" value={cop(sumaVentas(deHoy))} hint={ventasTxt(deHoy.length)} />
+          <StatCard label="Ventas del mes" value={cop(sumaVentas(delMes))} hint={ventasTxt(delMes.length)} />
           <StatCard label="Facturas electrónicas pendientes" value={String(pendientes.length)} />
         </div>
 
@@ -164,6 +162,7 @@ export default function RegistroVentasPage() {
               lado: (
                 <>
                   <span className="data">{cop(v.total)}</span>
+                  <EstadoPagoBadge venta={v} />
                   {v.anulada ? <Badge tone="danger">Anulada</Badge> : null}
                   {estadoVenta(v) === "porfacturar" ? <Badge tone="warning">Por facturar</Badge> : null}
                 </>
@@ -181,7 +180,7 @@ export default function RegistroVentasPage() {
           venta={sel}
           abierto={sel.id === selId}
           onCerrar={() => setSelId(null)}
-          onCambio={(v) => setVentas((lista) => lista!.map((x) => (x.id === v.id ? v : x)))}
+          onCambio={cambiar}
         />
       ) : null}
     </>
@@ -215,7 +214,10 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
       <div className="flex flex-col items-start gap-2">
         <div className="callout text-ink-secondary">{numeroVenta(v)}</div>
         <h2 className="title-2 m-0">{c.nombre}</h2>
-        <Estado venta={v} />
+        <div className="flex flex-wrap gap-1.5">
+          <Estado venta={v} />
+          <EstadoPagoBadge venta={v} />
+        </div>
       </div>
 
       <section className="flex flex-col">
@@ -242,6 +244,11 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
 
       <section className="callout flex flex-col gap-1 text-ink-secondary">
         <div>Pago: {nombreMedio(v.medio)}</div>
+        {v.pagadoEn ? (
+          <div>
+            Marcada como pagada {fechaHora(v.pagadoEn)} por {v.pagadoPor}
+          </div>
+        ) : null}
         <div>
           Registrada {fechaHora(v.creadoEn)} por {v.creadoPor}
         </div>
@@ -280,6 +287,11 @@ function Detalle(props: { venta: Venta; abierto: boolean; onCerrar: () => void; 
         <Link href={`/ventas/${v.id}`} className="es-btn es-btn--primary es-btn--md">
           Ver comprobante
         </Link>
+        {v.anulada ? null : (
+          <Button variant="secondary" disabled={ocupado} onClick={() => enviar(marcarPago(v.id, porCobrar(v)))}>
+            {porCobrar(v) ? "Marcar como pagada" : "Devolver a pendiente de pago"}
+          </Button>
+        )}
         {v.anulada ? null : (
           <Button variant="danger" size="sm" disabled={ocupado} onClick={() => setAnulando(true)}>
             Anular venta

@@ -13,13 +13,23 @@ import {
   MAX_IMEIS,
   MAX_LINEAS,
   MEDIOS,
+  PAGOS,
   erroresVenta,
   limpiarVenta,
   totalesVenta,
   valorLinea,
 } from "@/lib/ventas";
 import { crearVenta } from "@/server/ventas";
-import type { Datos, LineaNueva, MedioPago, Producto, TipoDocumento, Usuario, VentaNueva } from "@/lib/types";
+import type {
+  Datos,
+  LineaNueva,
+  EstadoPago,
+  MedioPago,
+  Producto,
+  TipoDocumento,
+  Usuario,
+  VentaNueva,
+} from "@/lib/types";
 
 // Nueva venta en una sola pantalla: productos, cliente, pago y si el cliente
 // pide factura electrónica. Al registrarla queda numerada y ya no se edita.
@@ -28,6 +38,7 @@ const VACIA: VentaNueva = {
   cliente: { nombre: "", tipoDoc: "cc", documento: "", correo: "", cel: "", dir: "" },
   lineas: [],
   medio: "efectivo",
+  pago: "",
   notas: "",
   electronica: false,
 };
@@ -395,6 +406,16 @@ function Formulario({
           value={d.medio}
           onChange={(v) => cambiar({ medio: v as MedioPago })}
         />
+        <div className="flex flex-col gap-2">
+          <SegmentedControl
+            className="self-start"
+            label="Estado del pago"
+            options={PAGOS}
+            value={d.pago}
+            onChange={(v) => cambiar({ pago: v as EstadoPago })}
+          />
+          {error("pago") ? <div className="callout text-danger-text">{error("pago")}</div> : null}
+        </div>
         <TextField
           className="max-w-none"
           label="Observaciones"

@@ -27,7 +27,7 @@ Las pruebas de punta a punta corren contra `E2E_URL` (por defecto `http://localh
 
 | Usuario       | Rol   | Entra a        | Contraseña              |
 | ------------- | ----- | -------------- | ----------------------- |
-| `esmer.gomez` | admin | `/admin/tasas` | la tiene administración |
+| `esmer.gomez` | admin | `/admin/dashboard` | la tiene administración |
 | `demo`        | staff | `/calculadora` | `demo2026`              |
 
 Los usuarios viven en la base de datos, con la contraseña cifrada (scrypt). Se administran en **Usuarios y roles** del escritorio. La consola sirve para crear el primer administrador o recuperar el acceso:
@@ -44,6 +44,7 @@ node --env-file=.env.local scripts/db.mjs setup
 
 - `/login` — una pantalla para ambos roles; el rol vive en la cuenta.
 - `/calculadora` — celular y escritorio. Lee las tasas activas y cotiza con amortización francesa.
+- `/admin/dashboard` — ventas en vivo (se consulta cada 5 segundos con la pestaña visible): vendido, pagado y pendiente por periodo, ventas por cobrar y cifras por asesor.
 - `/admin/tasas` — escritorio. Crear, editar, activar y eliminar tasas por categoría › marca › financiera.
 - Roles: **administrador** (todo), **staff** (calculadora, contratos y ventas del equipo) y **asesor de ventas** (registra ventas y ve solo las suyas; sin calculadora ni contratos). Se asignan en `/admin/usuarios` y cada acción del servidor declara cuáles admite (`src/server/conSesion.ts`).
 - Contratos: un contrato pasa por **borrador** (se edita, PDF con marca BORRADOR, sin número) → **aprobado** (administración lo aprueba, se asigna el número y se bloquea; volver a borrador quita la aprobación y conserva el número) → **firmado** (definitivo). La evidencia de entrega se agrega en cualquier etapa.

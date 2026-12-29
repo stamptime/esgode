@@ -3,6 +3,7 @@ import { cop, fecha } from "./formato";
 import type {
   Acreedor,
   Categoria,
+  EstadoPago,
   LineaVenta,
   Marca,
   MedioPago,
@@ -55,6 +56,28 @@ export const MEDIOS: { value: MedioPago; label: string }[] = [
   { value: "credito", label: "Crédito" },
 ];
 export const nombreMedio = (m: MedioPago) => MEDIOS.find((x) => x.value === m)!.label;
+
+export const PAGOS: { value: EstadoPago; label: string }[] = [
+  { value: "pagada", label: "Ya pagó" },
+  { value: "pendiente", label: "Pendiente de pago" },
+];
+/** Vendida y sin pagar; una venta anulada no se cobra. */
+export const porCobrar = (v: Pick<Venta, "anulada" | "pago">) => !v.anulada && v.pago === "pendiente";
+export const sumaVentas = (l: Pick<Venta, "total">[]) => l.reduce((a, v) => a + v.total, 0);
+
+/** Cifras del dashboard; las anuladas no cuentan. */
+export function resumenPagos(ventas: Pick<Venta, "anulada" | "pago" | "total" | "creadoPor">[]) {
+  const validas = ventas.filter((v) => !v.anulada);
+  const cifras = (l: typeof validas) => {
+    const pendientes = l.filter(porCobrar);
+    const [total, pendiente] = [sumaVentas(l), sumaVentas(pendientes)];
+    return { ventas: l.length, total, pagado: total - pendiente, pendiente, pendientes: pendientes.length };
+  };
+  const asesores = [...new Set(validas.map((v) => v.creadoPor))]
+    .map((nombre) => ({ nombre, ...cifras(validas.filter((v) => v.creadoPor === nombre)) }))
+    .sort((a, b) => b.total - a.total);
+  return { ...cifras(validas), asesores };
+}
 
 /** "ELEX-2026-0007": cada emisor lleva su propio consecutivo por año. */
 export const numeroVenta = (v: Pick<Venta, "emisor" | "anio" | "numero">) =>
@@ -110,6 +133,7 @@ export const resumenVenta = (v: Venta) =>
       ...(l.garantia ? [textoGarantia(l, v.creadoEn)] : []),
     ]),
     `Total: ${cop(v.total)} (IVA incluido)`,
+    ...(porCobrar(v) ? ["Pendiente de pago."] : []),
     "Gracias por tu compra.",
   ].join("\n");
 
@@ -140,6 +164,7 @@ export function erroresVenta(v: VentaNueva): Record<string, string> {
   if (doc && !/^[A-Za-z0-9.-]{5,20}$/.test(doc)) e.documento = "Revisa el número del documento.";
   if (v.cliente.correo && !CORREO.test(v.cliente.correo))
     e.correo = "Escribe un correo válido, por ejemplo nombre@correo.com.";
+  if (!v.pago) e.pago = "Elige si el cliente ya pagó o queda pendiente.";
   if (v.electronica) {
     if (!doc) e.documento = "La factura electrónica necesita el documento del cliente.";
     if (!v.cliente.correo) e.correo = "La factura electrónica se envía a este correo.";
@@ -185,6 +210,7 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
       precio: entero(l?.precio, 999_999_999),
     })),
     medio: MEDIOS.find((m) => m.value === v?.medio)?.value ?? "efectivo",
+    pago: PAGOS.find((p) => p.value === v?.pago)?.value ?? "",
     notas: texto(v?.notas, 300),
     electronica: v?.electronica === true,
   };

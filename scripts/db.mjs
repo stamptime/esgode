@@ -174,6 +174,14 @@ const MIGRACIONES = {
     sql`alter table usuarios drop constraint if exists usuarios_rol_check`,
     sql`alter table usuarios add constraint usuarios_rol_check check (rol in ('admin', 'staff', 'asesor'))`,
   ],
+  // `cambios` sube con cada modificación: count + sum(cambios) dice si el registro cambió sin leerlo entero.
+  "2026-12-pago-ventas": [
+    sql`alter table ventas
+      add column if not exists pago text not null default 'pendiente' check (pago in ('pendiente', 'pagada')),
+      add column if not exists pagado_en timestamptz,
+      add column if not exists pagado_por text,
+      add column if not exists cambios int not null default 0`,
+  ],
 };
 
 async function migrar() {

@@ -28,6 +28,8 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await staff.getByRole("checkbox", { name: /requiere factura electrónica/ }).click();
   await registrar.click();
   await expect(staff.getByText("La factura electrónica necesita el documento del cliente.")).toBeVisible();
+  await expect(staff.getByText("Elige si el cliente ya pagó o queda pendiente.")).toBeVisible();
+  await staff.getByRole("radio", { name: "Ya pagó" }).click();
   await staff.getByLabel("Número de documento").fill("1118000111");
   await staff.getByLabel("Correo").fill("prueba@correo.com");
   await registrar.click();
@@ -38,6 +40,7 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await expect(hoja).toContainText("$ 19.000");
   await expect(hoja).toContainText("IMEI: 351234567890123, 351234567890124");
   await expect(hoja).toContainText(/Garantía: 6 meses, hasta el \d+ \w{3} \d{4}/);
+  await expect(hoja).toContainText("Efectivo · Pagada");
   await expect(hoja).toContainText("no reemplaza la factura electrónica");
   await staff.getByRole("button", { name: "Imprimir o guardar PDF" }).click();
   expect(await staff.evaluate(() => (window as unknown as { impresiones: number }).impresiones)).toBe(1);

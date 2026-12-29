@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Marco } from "@/components/contratos/Marco";
+import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { BotonInstalar } from "@/components/Instalar";
 import { Badge, Button } from "@/components/ui";
 import { cop, fechaHora } from "@/lib/formato";
@@ -81,11 +82,10 @@ export default function VentasPage() {
             <span className="callout text-ink-secondary">
               {numeroVenta(v)} · {fechaHora(v.creadoEn)}
             </span>
-            {estadoVenta(v) === "vendida" ? null : (
-              <Badge tone={estado.tono} className="self-start">
-                {estado.nombre}
-              </Badge>
-            )}
+            <span className="flex flex-wrap gap-1.5">
+              <EstadoPagoBadge venta={v} />
+              {estadoVenta(v) === "vendida" ? null : <Badge tone={estado.tono}>{estado.nombre}</Badge>}
+            </span>
           </Link>
         );
       })}

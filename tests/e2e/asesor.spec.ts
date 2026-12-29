@@ -11,6 +11,7 @@ async function vender(page: Page, cliente: string) {
   await page.getByRole("combobox", { name: "Categoría" }).fill(nombrePrueba("Categoría"));
   await page.getByLabel("Precio por unidad").fill("20000");
   await page.getByLabel("Nombre o razón social").fill(cliente);
+  await page.getByRole("radio", { name: "Pendiente de pago" }).click();
   await page.getByRole("button", { name: "Registrar venta" }).click();
   await page.waitForURL(/\/ventas\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("article")).toContainText(cliente);

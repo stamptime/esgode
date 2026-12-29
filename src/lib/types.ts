@@ -205,6 +205,8 @@ export interface LineaNueva extends LineaVenta {
 }
 
 /** Lo que el asesor llena en el formulario. */
+export type EstadoPago = "pagada" | "pendiente";
+
 export interface VentaNueva {
   cliente: {
     nombre: string;
@@ -216,12 +218,16 @@ export interface VentaNueva {
   };
   lineas: LineaNueva[];
   medio: MedioPago;
+  pago: EstadoPago | ""; // "" mientras no se elige
   notas: string;
   electronica: boolean; // el cliente pidió factura electrónica
 }
 
 /** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
-export interface Venta extends Omit<VentaNueva, "electronica" | "lineas"> {
+export interface Venta extends Omit<VentaNueva, "electronica" | "lineas" | "pago"> {
+  pago: EstadoPago;
+  pagadoEn: string | null;
+  pagadoPor: string | null;
   lineas: LineaVenta[];
   id: string;
   emisor: Acreedor; // siempre ELEX en las ventas nuevas

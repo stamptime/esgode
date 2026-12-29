@@ -83,7 +83,7 @@ export function useStore(): Estado {
 
 /* ---------- Sesión ---------- */
 
-export const inicioDe = (rol: Rol) => ({ admin: "/admin/tasas", staff: "/calculadora", asesor: "/ventas" })[rol];
+export const inicioDe = (rol: Rol) => ({ admin: "/admin/dashboard", staff: "/calculadora", asesor: "/ventas" })[rol];
 
 export async function iniciarSesion(usuario: string, clave: string, recordar: boolean): Promise<Usuario | null> {
   const r = await servidor.entrar(usuario, clave, recordar);
