@@ -8,19 +8,33 @@ test("el admin organiza categorías dentro de categorías", async ({ browser }) 
   const [raiz, uno, dos] = ["Árbol", "Rama uno", "Rama dos"].map(nombrePrueba);
   const panel = admin.getByRole("complementary").last();
 
-  await admin.goto("/admin/categorias");
-  await admin.getByRole("button", { name: "Nueva categoría" }).click();
-  await panel.getByLabel("Nombre").fill(raiz);
-  await panel.getByRole("button", { name: "Crear categoría" }).click();
-  await expect(admin.getByRole("cell", { name: raiz })).toBeVisible();
+  const columna = (nombre: string) => admin.getByRole("group", { name: nombre, exact: true });
+  const fila = (nombre: string) => admin.locator("[data-fila]", { hasText: nombre });
+  const crear = async (donde: string, texto: string) => {
+    await admin.getByRole("button", { name: `Nueva categoría en ${donde}`, exact: true }).click();
+    await admin.getByLabel("Nombre de la categoría nueva").fill(texto);
+    await admin.getByLabel("Nombre de la categoría nueva").press("Enter");
+  };
 
-  // Dos de una vez, dentro de la primera.
-  await admin.getByRole("button", { name: "Nueva categoría" }).click();
-  await panel.getByLabel("Nombre").fill(`${uno}, ${dos}`);
-  await panel.getByRole("button", { name: raiz, exact: true }).click();
-  await panel.getByRole("button", { name: "Crear categoría" }).click();
-  await expect(admin.getByRole("cell", { name: `└ ${uno}` })).toBeVisible();
-  await expect(admin.getByRole("cell", { name: `└ ${dos}` })).toBeVisible();
+  await admin.goto("/admin/categorias");
+  await crear("Categorías", raiz);
+  await fila(raiz).click();
+  await crear(raiz, `${uno}, ${dos}`); // dos de una vez, dentro de la primera
+  await expect(columna(raiz).locator("[data-fila]")).toHaveCount(2);
+
+  // Doble clic cambia el nombre; un nombre repetido se rechaza.
+  const nombre = admin.getByLabel("Nombre de la categoría", { exact: true });
+  await fila(dos).dblclick();
+  await nombre.fill(uno);
+  await nombre.press("Enter");
+  await expect(admin.locator("main [role=alert]")).toContainText("Ya hay una categoría");
+
+  // Arrastrar una dentro de otra, y deshacer.
+  await fila(dos).dragTo(fila(uno));
+  await expect(columna(uno).getByText(dos)).toBeVisible();
+  await admin.getByRole("button", { name: "Deshacer" }).click();
+  await expect(admin.getByText("Listo, quedó como antes.")).toBeVisible();
+  await expect(columna(raiz).locator("[data-fila]")).toHaveCount(2);
 
   // Un producto en la subcategoría se encuentra desde la principal.
   await admin.goto("/inventario/nuevo");
@@ -37,14 +51,17 @@ test("el admin organiza categorías dentro de categorías", async ({ browser }) 
   await admin.getByRole("radio", { name: raiz }).click();
   await expect(admin.getByRole("link", { name: /Hoja/ })).toHaveCount(1);
 
-  // En Productos se puede pasar a la otra.
+  // El producto se pone también en la otra y luego se quita de la primera.
+  await admin.goto("/admin/categorias");
+  await admin.getByPlaceholder("Buscar categoría o producto").fill("hoja");
+  await admin.getByRole("button", { name: /^Hoja/ }).click();
+  await admin.getByRole("button", { name: "Poner también en…" }).click();
+  await admin.getByRole("dialog").getByRole("button", { name: dos }).click();
+  await expect(admin.getByText(`también está en ${raiz} › ${dos}`)).toBeVisible();
+  await admin.getByRole("button", { name: "Quitar" }).first().click();
+  await expect(admin.getByText(`ya no está en ${raiz} › ${uno}`)).toBeVisible();
   await admin.goto("/admin/productos");
   await admin.getByPlaceholder("Buscar producto o marca").fill("Hoja");
-  await panel.getByRole("button", { name: `${raiz} › ${dos}` }).click(); // queda en las dos
-  await panel.getByRole("button", { name: "Guardar producto" }).click();
-  await expect(admin.getByRole("cell", { name: `${raiz} › ${uno}, ${raiz} › ${dos}` })).toBeVisible();
-  await panel.getByRole("button", { name: `${raiz} › ${uno}` }).click(); // y luego solo en la segunda
-  await panel.getByRole("button", { name: "Guardar producto" }).click();
   await expect(admin.getByRole("cell", { name: `${raiz} › ${dos}`, exact: true })).toBeVisible();
 
   // Una marca en dos categorías aparece en las tasas de ambas y no se puede repetir.
@@ -64,19 +81,27 @@ test("el admin organiza categorías dentro de categorías", async ({ browser }) 
 
   // La principal no se elimina con otras adentro; al eliminar la subcategoría, el producto sube.
   await admin.goto("/admin/categorias");
-  const eliminar = async (nombre: string) => {
-    await admin.getByRole("cell", { name: nombre }).click();
-    await panel.getByRole("button", { name: "Eliminar categoría" }).click();
-  };
-  const hoja = admin.getByRole("dialog").or(admin.getByRole("alertdialog"));
-  await eliminar(raiz);
-  await expect(hoja.getByText(/Tiene categorías adentro/)).toBeVisible();
-  await hoja.getByRole("button", { name: "Eliminar categoría" }).click();
-  await expect(panel.getByRole("alert")).toContainText("Tiene categorías adentro");
-  await eliminar(dos);
+  await fila(raiz).click();
+  await admin.getByRole("button", { name: "Eliminar", exact: true }).click();
+  await expect(admin.locator("main [role=alert]")).toContainText("tiene categorías adentro");
+  await fila(dos).click();
+  await admin.getByRole("button", { name: "Eliminar", exact: true }).click();
+  const hoja = admin.getByRole("dialog");
   await expect(hoja.getByText(/1 producto pasa a/)).toBeVisible();
   await hoja.getByRole("button", { name: "Eliminar categoría" }).click();
-  await expect(admin.getByRole("cell", { name: dos })).toHaveCount(0);
+  await expect(fila(dos)).toHaveCount(0);
+  await expect(columna(raiz).getByText("Hoja")).toBeVisible();
+
+  // Una principal con contenido pide escribir su nombre antes de borrarlo.
+  await fila(uno).click();
+  await admin.getByRole("button", { name: "Mover a…" }).click();
+  await hoja.getByRole("button", { name: /Categorías/ }).click();
+  await expect(admin.getByText(/se movió a Categorías/)).toBeVisible();
+  await fila(raiz).click();
+  await admin.getByRole("button", { name: "Eliminar", exact: true }).click();
+  await hoja.getByRole("button", { name: "Eliminar categoría" }).click();
+  await expect(hoja.getByText("Escribe el nombre de la categoría para eliminarla.")).toBeVisible();
+  await hoja.getByRole("button", { name: "Conservar categoría" }).click();
   await admin.goto("/admin/productos");
   await admin.getByPlaceholder("Buscar producto o marca").fill("Hoja");
   await expect(admin.getByRole("cell", { name: raiz, exact: true })).toBeVisible();
