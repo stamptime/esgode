@@ -4,11 +4,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { headers } from "next/headers";
 import { COPIAS, cobrosDe, erroresContrato, limpiarContrato } from "@/lib/contratos";
 import type { ClienteContrato, Contrato, ContratoNuevo, Copia, FotoCedula, FotoEquipo } from "@/lib/types";
-import { Invalido, conSesion } from "./conSesion";
+import { ADMIN, CONTRATOS, Invalido, conSesion, usuarioCon } from "./conSesion";
 import { sql } from "./db";
 import { borrarFotos } from "./fotos";
 import { COLUMNAS, aContrato, leerContrato, type Fila } from "./registro";
-import { usuarioActual } from "./sesion";
 
 // Acciones del módulo de contratos. El staff llena el borrador, lo envía a
 // revisión, firma y descarga; aprobar, registrar pagos y anular son de
@@ -47,12 +46,12 @@ async function explicar(id: string): Promise<never> {
 /* ---------- Lectura ---------- */
 
 export async function obtenerContrato(id: string): Promise<RespuestaContrato> {
-  return conSesion(false, () => devolver(id));
+  return conSesion(CONTRATOS, () => devolver(id));
 }
 
 /** Administración ve todo el registro; el staff, los borradores, los que están por firmar y los firmados de las últimas dos semanas. */
 export async function listarContratos(): Promise<RespuestaContratos> {
-  return conSesion(false, async (u) => {
+  return conSesion(CONTRATOS, async (u) => {
     const filas =
       u.rol === "admin"
         ? await sql`select ${COLUMNAS} from contratos order by editado_en desc`
@@ -65,7 +64,7 @@ export async function listarContratos(): Promise<RespuestaContratos> {
 
 /** El consecutivo que tendría el próximo contrato de cada tipo este año. */
 export async function proximosNumeros(): Promise<{ acuerdo: number; compraventa: number; anio: number } | null> {
-  if (!(await usuarioActual())) return null;
+  if (!(await usuarioCon(CONTRATOS))) return null;
   const anio = new Date().getFullYear();
   const filas = await sql`
     select tipo, max(numero)::int as n from contratos where anio = ${anio} group by tipo`;
@@ -75,7 +74,7 @@ export async function proximosNumeros(): Promise<{ acuerdo: number; compraventa:
 
 /** Clientes de contratos anteriores, el más reciente por cédula, para no volver a escribirlos. */
 export async function clientesAnteriores(): Promise<ClienteContrato[]> {
-  if (!(await usuarioActual())) return [];
+  if (!(await usuarioCon(CONTRATOS))) return [];
   const filas = await sql`
     select distinct on (cliente->>'cc') cliente from contratos
     where coalesce(cliente->>'cc', '') <> '' and not anulado
@@ -96,7 +95,7 @@ export async function guardarBorrador(
   datos: ContratoNuevo,
   paso: number,
 ): Promise<RespuestaContrato> {
-  return conSesion(false, async (u) => {
+  return conSesion(CONTRATOS, async (u) => {
     const d = limpiarContrato(datos);
     const p = Math.min(Math.max(Math.round(Number(paso)) || 1, 1), 4);
     const comunes = [
@@ -142,7 +141,7 @@ export async function guardarBorrador(
 
 /** Solo se elimina un borrador que nunca tuvo número; los numerados se anulan. */
 export async function eliminarBorrador(id: string): Promise<RespuestaSimple> {
-  return conSesion(false, async () => {
+  return conSesion(CONTRATOS, async () => {
     const c = await vigente(id);
     if (c.etapa !== "borrador") await explicar(id);
     if (c.numero != null)
@@ -162,7 +161,7 @@ async function usuraVigente(): Promise<number | null> {
 
 /** Administración aprueba: se valida todo, se asigna el número (la primera vez) y el contenido queda bloqueado. */
 export async function aprobarContrato(id: string): Promise<RespuestaContrato> {
-  return conSesion(true, async (u) => {
+  return conSesion(ADMIN, async (u) => {
     const c = await vigente(id);
     if (c.etapa !== "borrador") await explicar(id);
     const errores = Object.values(erroresContrato(c, undefined, await usuraVigente()));
@@ -187,7 +186,7 @@ export async function aprobarContrato(id: string): Promise<RespuestaContrato> {
 
 /** Para corregir un contrato aprobado sin firmar: pierde la aprobación (conserva el número). */
 export async function volverABorrador(id: string): Promise<RespuestaContrato> {
-  return conSesion(false, async (u) => {
+  return conSesion(CONTRATOS, async (u) => {
     const filas = await sql`
       update contratos set aprobado_en = null, aprobado_por = null, copias = '{}', editado_en = now(), editado_por = ${u.nombre}
       where id = ${String(id)} and aprobado_en is not null and firma = 'pendiente' and not anulado returning id`;
@@ -211,7 +210,7 @@ function dispositivo(agente: string): string {
 }
 
 export async function firmarContrato(id: string, trazo: string, lienzo = "800 260"): Promise<RespuestaContrato> {
-  return conSesion(false, async () => {
+  return conSesion(CONTRATOS, async () => {
     const t = String(trazo ?? "");
     if (!/^[ML0-9 .-]+$/.test(t) || t.length < 10 || t.length > 60_000)
       throw new Invalido("Firma en el recuadro y vuelve a intentar.");
@@ -229,7 +228,7 @@ export async function firmarContrato(id: string, trazo: string, lienzo = "800 26
 
 /** Deja en el historial quién descargó cada copia y cuándo (el PDF del borrador no cuenta). */
 export async function registrarDescarga(id: string, copias: Copia[]): Promise<RespuestaContrato> {
-  return conSesion(false, async (u) => {
+  return conSesion(CONTRATOS, async (u) => {
     const validas = COPIAS.filter((c) => (copias ?? []).includes(c));
     const registro = { en: new Date().toISOString(), por: u.nombre };
     const parche = Object.fromEntries(validas.map((c) => [c, registro]));
@@ -242,7 +241,7 @@ export async function registrarDescarga(id: string, copias: Copia[]): Promise<Re
 /* ---------- Administración ---------- */
 
 export async function registrarPago(id: string): Promise<RespuestaContrato> {
-  return conSesion(true, async (u) => {
+  return conSesion(ADMIN, async (u) => {
     const c = await vigente(id);
     if (c.etapa !== "firmado" || c.tipo === "compraventa")
       throw new Invalido("Solo se registran pagos de acuerdos firmados.");
@@ -258,7 +257,7 @@ export async function registrarPago(id: string): Promise<RespuestaContrato> {
 
 /** Un contrato con número no se borra: se anula con un motivo y queda en el historial. */
 export async function anularContrato(id: string, motivo: string): Promise<RespuestaContrato> {
-  return conSesion(true, async (u) => {
+  return conSesion(ADMIN, async (u) => {
     const m = texto(motivo, 300);
     if (m.length < 5) throw new Invalido("Escribe el motivo de la anulación.");
     const c = await vigente(id);
@@ -275,7 +274,7 @@ export async function quitarFoto(
   hueco: FotoCedula | FotoEquipo | "entrega",
   indice = 0,
 ): Promise<RespuestaContrato> {
-  return conSesion(false, async () => {
+  return conSesion(CONTRATOS, async () => {
     const c = await vigente(id);
     if (hueco === "entrega") {
       if (c.etapa === "firmado") throw new Invalido("Las evidencias de un contrato firmado ya no se quitan.");

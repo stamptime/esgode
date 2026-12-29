@@ -1,7 +1,8 @@
 // Modelo de datos del handoff (docs/handoff/HANDOFF.md).
 
 export type TipoTasa = "mensual" | "ea"; // mensual o efectiva anual
-export type Rol = "admin" | "staff";
+/** admin: todo · staff: calculadora, contratos y ventas · asesor: solo sus ventas. */
+export type Rol = "admin" | "staff" | "asesor";
 
 export interface Usuario {
   id: string;

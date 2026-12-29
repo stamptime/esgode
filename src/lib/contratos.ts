@@ -362,9 +362,20 @@ export const llevaImei = (q: Pick<EquipoContrato, "categoria">) =>
 export const exigeImei = (d: { tipo: Contrato["tipo"]; equipo: Pick<EquipoContrato, "categoria"> }) =>
   d.tipo === "compraventa" && d.equipo.categoria === "celular";
 
-/** Categoría del equipo según el nombre de la categoría del catálogo; lo que no se reconoce (consolas, relojes…) es «otro». */
-export function categoriaEquipo(nombre: string): EquipoContrato["categoria"] {
-  const n = nombre.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/**
+ * Categoría del equipo según la categoría del catálogo; lo que no se reconoce (consolas, relojes…) es «otro».
+ * «Tecnología» reúne varios tipos: decide el nombre del producto y, si no dice nada, es celular, que exige IMEI.
+ */
+export function categoriaEquipo(nombre: string, producto = ""): EquipoContrato["categoria"] {
+  const simple = (s: string) => s.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const n = simple(nombre);
+  if (/^tecno/.test(n)) {
+    const p = simple(producto);
+    if (/\b(tab|tablet|ipad|pad)\b/.test(p)) return "tablet";
+    if (/\b(portatil|laptop|notebook|macbook|chromebook|computador)\b/.test(p)) return "portatil";
+    if (/\b(playstation|ps[345]|xbox|nintendo|consola|watch|reloj|smartwatch|tv|televisor)\b/.test(p)) return "otro";
+    return "celular";
+  }
   if (/^(cel|telefono|smartphone|iphone)/.test(n)) return "celular";
   if (/^(tab|ipad)/.test(n)) return "tablet";
   if (/^port/.test(n)) return "portatil";

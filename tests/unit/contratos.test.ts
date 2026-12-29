@@ -129,6 +129,14 @@ describe("validación", () => {
     expect(categoriaEquipo("Consolas")).toBe("otro");
     expect(categoriaEquipo("PlayStation")).toBe("otro");
   });
+  it("en Tecnología decide el producto; un celular sigue exigiendo IMEI", () => {
+    for (const p of ["Galaxy A55 256 GB", "iPhone 15 128 GB", "Redmi Note 13 256 GB", ""])
+      expect(categoriaEquipo("Tecnología", p)).toBe("celular");
+    expect(categoriaEquipo("Tecnología", "Galaxy Tab S9 FE")).toBe("tablet");
+    expect(categoriaEquipo("Tecnología", "MacBook Air M3")).toBe("portatil");
+    expect(categoriaEquipo("Tecnología", "PlayStation 5")).toBe("otro");
+    expect(categoriaEquipo("Gofix", "Cambio de pantalla")).toBe("otro");
+  });
   it("la cuota inicial debe ser menor que el valor del producto", () => {
     expect(erroresContrato(conCapital(nuevo({ inicial: 4_200_000 })), 4).inicial).toMatch(/menor/);
   });

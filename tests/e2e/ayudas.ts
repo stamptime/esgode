@@ -5,8 +5,12 @@ import { MARCA, estadoE2E } from "./entorno";
 export const FOTO = join(__dirname, "fixtures/foto.jpg");
 export const CEDULA = join(__dirname, "fixtures/cedula.jpg");
 
-/** Contexto de celular (staff) o de escritorio (admin) con la sesión abierta. */
-export async function entrar(browser: Browser, rol: "staff" | "admin"): Promise<Page> {
+/** Contexto de celular (staff, asesor) o de escritorio (admin) con la sesión abierta. */
+export async function entrar(
+  browser: Browser,
+  rol: "staff" | "admin",
+  cuenta: { usuario: string; clave: string } = estadoE2E()[rol],
+): Promise<Page> {
   const contexto = await browser.newContext(
     rol === "staff"
       ? { ...devices["iPhone 13"], locale: "es-CO", timezoneId: "America/Bogota" }
@@ -26,7 +30,6 @@ export async function entrar(browser: Browser, rol: "staff" | "admin"): Promise<
     });
   });
   const page = await contexto.newPage();
-  const cuenta = estadoE2E()[rol];
   await page.goto("/login");
   await page.getByLabel("Usuario", { exact: true }).fill(cuenta.usuario);
   await page.getByLabel("Contraseña", { exact: true }).fill(cuenta.clave);

@@ -36,11 +36,11 @@ export default function CategoriasPage() {
       filas={categorias}
       textoDe={(c) => c.nombre}
       nombreDe={(c) => c.nombre}
-      campos={[{ clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Celulares" }]}
+      campos={[{ clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Tecnología" }]}
       valoresDe={(c) => ({ nombre: c?.nombre ?? "" })}
       validar={(v, actual) => {
         const nombre = String(v.nombre);
-        if (!nombre.trim()) return { nombre: "Escribe el nombre de la categoría, por ejemplo Celulares." };
+        if (!nombre.trim()) return { nombre: "Escribe el nombre de la categoría, por ejemplo Tecnología." };
         if (categorias.some((c) => c.id !== actual?.id && igual(c.nombre, nombre)))
           return { nombre: "Ya hay una categoría con ese nombre; escribe uno distinto." };
         return {};

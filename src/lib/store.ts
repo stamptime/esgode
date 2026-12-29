@@ -83,7 +83,7 @@ export function useStore(): Estado {
 
 /* ---------- Sesión ---------- */
 
-export const inicioDe = (rol: Rol) => (rol === "admin" ? "/admin/tasas" : "/calculadora");
+export const inicioDe = (rol: Rol) => ({ admin: "/admin/tasas", staff: "/calculadora", asesor: "/ventas" })[rol];
 
 export async function iniciarSesion(usuario: string, clave: string, recordar: boolean): Promise<Usuario | null> {
   const r = await servidor.entrar(usuario, clave, recordar);
@@ -96,6 +96,8 @@ export async function cerrarSesion() {
   borrarBorrador(); // datos de clientes a medio llenar no quedan en el equipo
   publicar({ usuario: null, ...VACIO });
   await servidor.salir();
+  // Next conserva ocultas las páginas visitadas: al recargar, la siguiente persona no ve datos de esta cuenta.
+  window.location.replace("/login");
 }
 
 export function useSesion(): { listo: boolean; usuario: Usuario | null } {

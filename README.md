@@ -34,7 +34,7 @@ Los usuarios viven en la base de datos, con la contraseña cifrada (scrypt). Se 
 
 ```bash
 # crear un usuario, o cambiarle nombre, rol y contraseña
-node --env-file=.env.local scripts/db.mjs usuario maria.perez "María Pérez" staff 'su-contraseña'
+node --env-file=.env.local scripts/db.mjs usuario maria.perez "María Pérez" asesor 'su-contraseña'
 node --env-file=.env.local scripts/db.mjs desactivar maria.perez
 # crear las tablas en una base nueva (carga datos de ejemplo si está vacía)
 node --env-file=.env.local scripts/db.mjs setup
@@ -45,6 +45,7 @@ node --env-file=.env.local scripts/db.mjs setup
 - `/login` — una pantalla para ambos roles; el rol vive en la cuenta.
 - `/calculadora` — celular y escritorio. Lee las tasas activas y cotiza con amortización francesa.
 - `/admin/tasas` — escritorio. Crear, editar, activar y eliminar tasas por categoría › marca › financiera.
+- Roles: **administrador** (todo), **staff** (calculadora, contratos y ventas del equipo) y **asesor de ventas** (registra ventas y ve solo las suyas; sin calculadora ni contratos). Se asignan en `/admin/usuarios` y cada acción del servidor declara cuáles admite (`src/server/conSesion.ts`).
 - Contratos: un contrato pasa por **borrador** (se edita, PDF con marca BORRADOR, sin número) → **aprobado** (administración lo aprueba, se asigna el número y se bloquea; volver a borrador quita la aprobación y conserva el número) → **firmado** (definitivo). La evidencia de entrega se agrega en cualquier etapa.
 - `/contratos/nuevo` — celular. Formulario de 4 pasos (tipo y acreedor —Esmer Gómez Delgado o ELEX COMPANY SAS—, cliente con foto de la cédula, equipo con IMEI y fotos, condiciones con valor del producto, cuota inicial, periodicidad y tasa del contrato). Se guarda en el servidor al cambiar de paso o con «Guardar borrador»; `?borrador=<id>` sigue uno guardado.
 - `/contratos` — celular, staff: borradores, por firmar y firmados de las últimas dos semanas. Se abre desde el menú de la cuenta en la calculadora.

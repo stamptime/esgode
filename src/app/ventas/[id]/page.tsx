@@ -16,7 +16,7 @@ import type { Venta } from "@/lib/types";
 // («Guardar como PDF»), igual que en los contratos.
 
 export default function VentaPage() {
-  const usuario = useRequerirRol(["staff", "admin"]);
+  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
   const { id } = useParams<{ id: string }>();
   const [venta, setVenta] = useState<Venta | null>(null);
   const [error, setError] = useState("");

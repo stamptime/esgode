@@ -1,14 +1,14 @@
 import type { NextRequest } from "next/server";
 import type { Foto } from "@/lib/types";
+import { CONTRATOS, usuarioCon } from "@/server/conSesion";
 import { leerFoto } from "@/server/fotos";
 import { leerContrato } from "@/server/registro";
-import { usuarioActual } from "@/server/sesion";
 
-// Muestra una foto del contrato a quien tenga sesión. Solo sirve archivos que
+// Muestra una foto del contrato a quien puede ver contratos. Solo sirve archivos que
 // el contrato tiene registrados.
 
 export async function GET(_req: NextRequest, ctx: RouteContext<"/api/contratos/[id]/fotos/[archivo]">) {
-  if (!(await usuarioActual())) return new Response("Sin sesión", { status: 401 });
+  if (!(await usuarioCon(CONTRATOS))) return new Response("Sin sesión", { status: 401 });
   const { id, archivo } = await ctx.params;
   const c = await leerContrato(id);
   const fotos = c

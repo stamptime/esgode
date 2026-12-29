@@ -1,7 +1,7 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import type { AjustesContratos, Datos, Producto, Tasa, TasaEditable, Usuario, UsuarioEditable } from "@/lib/types";
+import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuario, UsuarioEditable } from "@/lib/types";
 import { MAX_GARANTIA } from "@/lib/ventas";
 import { claveCoincide, hashClave } from "./clave";
 import { sql } from "./db";
@@ -13,8 +13,8 @@ export type Resultado = { ok: true; datos: Datos; id?: string } | { ok: false; e
 
 const SIN_SESION: Resultado = { ok: false, error: "Tu sesión terminó. Vuelve a ingresar.", sinSesion: true };
 
-/** `conUsuarios` solo para admin: la lista de cuentas no sale hacia el staff. */
-async function leerDatos(conUsuarios: boolean): Promise<Datos> {
+/** Cada rol recibe solo lo suyo: las cuentas, solo admin; el asesor de ventas, solo el catálogo. */
+async function leerDatos(rol: Rol): Promise<Datos> {
   const [categorias, marcas, financieras, productos, tasas, usuarios, ajustes] = await sql.transaction(
     [
       sql`select id, nombre from categorias order by orden`,
@@ -31,14 +31,15 @@ async function leerDatos(conUsuarios: boolean): Promise<Datos> {
     ],
     { readOnly: true },
   );
+  const credito = rol !== "asesor";
   return {
     categorias,
     marcas,
-    financieras,
+    financieras: credito ? financieras : [],
     productos,
-    tasas: tasas.map((t) => ({ ...t, actualizadoEn: new Date(t.actualizadoEn).toISOString() })),
-    usuarios: conUsuarios ? usuarios : [],
-    ajustes: (ajustes[0] as AjustesContratos | undefined) ?? { tasa: 1.9, usura: null },
+    tasas: credito ? tasas.map((t) => ({ ...t, actualizadoEn: new Date(t.actualizadoEn).toISOString() })) : [],
+    usuarios: rol === "admin" ? usuarios : [],
+    ajustes: (credito && (ajustes[0] as AjustesContratos | undefined)) || { tasa: 1.9, usura: null },
   } as Datos;
 }
 
@@ -46,7 +47,7 @@ async function leerDatos(conUsuarios: boolean): Promise<Datos> {
 
 export async function obtenerEstado(): Promise<{ usuario: Usuario; datos: Datos } | null> {
   const usuario = await usuarioActual();
-  return usuario ? { usuario, datos: await leerDatos(usuario.rol === "admin") } : null;
+  return usuario ? { usuario, datos: await leerDatos(usuario.rol) } : null;
 }
 
 export async function entrar(
@@ -63,7 +64,7 @@ export async function entrar(
   const { id, nombre: completo, rol, activo } = fila;
   return {
     usuario: { id, usuario: nombre, nombre: completo, rol, activo },
-    datos: await leerDatos(rol === "admin"),
+    datos: await leerDatos(rol),
   };
 }
 
@@ -80,7 +81,7 @@ async function comoAdmin(escribir: (admin: Usuario) => Promise<string | void>): 
   if (usuario.rol !== "admin") return { ok: false, error: "Solo administración puede cambiar la configuración." };
   try {
     const id = await escribir(usuario);
-    return { ok: true, datos: await leerDatos(true), id: id ?? undefined };
+    return { ok: true, datos: await leerDatos("admin"), id: id ?? undefined };
   } catch (e) {
     if (e instanceof Invalido) return { ok: false, error: e.message };
     // 23505: unique_violation · 23503: foreign_key_violation
@@ -254,7 +255,7 @@ function usuarioValido(u: UsuarioEditable, claveObligatoria: boolean) {
     .toLowerCase();
   if (!/^[a-z0-9._-]{3,40}$/.test(usuario))
     throw new Invalido("Escribe el usuario en minúsculas, sin espacios ni tildes, por ejemplo nombre.apellido.");
-  if (u.rol !== "admin" && u.rol !== "staff") throw new Invalido("Elige el rol del usuario.");
+  if (!["admin", "staff", "asesor"].includes(u.rol)) throw new Invalido("Elige el rol del usuario.");
   const clave = String(u.clave ?? "");
   if ((claveObligatoria || clave) && (clave.length < 8 || clave.length > 100))
     throw new Invalido("Escribe una contraseña de al menos 8 caracteres.");

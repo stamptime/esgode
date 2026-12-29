@@ -4,18 +4,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Marco } from "@/components/contratos/Marco";
-import { Badge } from "@/components/ui";
+import { BotonInstalar } from "@/components/Instalar";
+import { Badge, Button } from "@/components/ui";
 import { cop, fechaHora } from "@/lib/formato";
-import { useRequerirRol } from "@/lib/store";
+import { cerrarSesion, useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { ESTADOS_VENTA, estadoVenta, numeroVenta } from "@/lib/ventas";
 import { listarVentas } from "@/server/ventas";
 import type { Venta } from "@/lib/types";
 
-// Ventas del staff en el celular: las de las últimas dos semanas.
+// Ventas en el celular: el asesor ve las suyas; el staff, las del equipo de las últimas dos semanas.
 
 export default function VentasPage() {
-  const usuario = useRequerirRol(["staff", "admin"]);
+  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
   const router = useRouter();
   const [ventas, setVentas] = useState<Venta[] | null>(null);
   const [error, setError] = useState("");
@@ -24,19 +25,31 @@ export default function VentasPage() {
     if (usuario?.rol === "admin") router.replace("/admin/ventas");
   }, [usuario, router]);
   useEffect(() => {
-    if (usuario?.rol !== "staff") return;
+    if (!usuario || usuario.rol === "admin") return;
     pedir(listarVentas())
       .then((r) => setVentas(r.ventas))
       .catch((e: Error) => setError(e.message));
   }, [usuario]);
 
-  if (usuario?.rol !== "staff") return null;
+  if (!usuario || usuario.rol === "admin") return null;
+  const asesor = usuario.rol === "asesor";
   return (
     <Marco
-      volver="/calculadora"
+      volver={asesor ? undefined : "/calculadora"}
       volverLabel="Volver a la calculadora"
-      titulo="Ventas"
-      subtitulo="Las de las últimas dos semanas."
+      titulo={asesor ? "Mis ventas" : "Ventas"}
+      subtitulo={asesor ? usuario.nombre : "Las de las últimas dos semanas."}
+      // Para el asesor esta es la pantalla de inicio: aquí instala la app y cierra sesión.
+      lado={
+        asesor ? (
+          <>
+            <BotonInstalar />
+            <Button variant="plain" size="sm" onClick={cerrarSesion}>
+              Salir
+            </Button>
+          </>
+        ) : undefined
+      }
       pie={
         <Link href="/ventas/nueva" className="es-btn es-btn--primary es-btn--lg es-btn--pill">
           Nueva venta

@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 import type { Foto, HuecoFoto } from "@/lib/types";
+import { CONTRATOS, usuarioCon } from "@/server/conSesion";
 import { sql } from "@/server/db";
 import { TIPOS_FOTO, borrarFotos, subirFoto } from "@/server/fotos";
 import { leerContrato } from "@/server/registro";
-import { usuarioActual } from "@/server/sesion";
 
 // Sube una foto del contrato. Las de cédula y equipo son parte del contenido
 // (solo en borrador); la evidencia de entrega se agrega en cualquier etapa; la
@@ -16,7 +16,7 @@ const MAX_ENTREGAS = 12;
 const error = (status: number, mensaje: string) => Response.json({ ok: false, error: mensaje }, { status });
 
 export async function POST(req: NextRequest, ctx: RouteContext<"/api/contratos/[id]/fotos">) {
-  const usuario = await usuarioActual();
+  const usuario = await usuarioCon(CONTRATOS);
   if (!usuario) return error(401, "Tu sesión terminó. Vuelve a ingresar.");
   const { id } = await ctx.params;
 

@@ -4,8 +4,10 @@ import type { Categoria, Financiera, Marca, Producto, Tasa, TipoTasa } from "./t
 // después el admin los configura desde el escritorio. Financieras, productos y precios son placeholders.
 
 export const CATEGORIAS: Categoria[] = [
-  { id: "cel", nombre: "Celulares" },
+  { id: "cel", nombre: "Tecnología" },
   { id: "tab", nombre: "Tablets" },
+  { id: "acc", nombre: "Accesorios" },
+  { id: "gofix", nombre: "Gofix" },
 ];
 
 export const MARCAS: Marca[] = [

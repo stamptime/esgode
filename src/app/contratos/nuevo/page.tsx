@@ -701,7 +701,7 @@ function Formulario({
                           equipo({
                             marca,
                             modelo: p.nombre,
-                            categoria: categoriaEquipo(nombreDe(datos.categorias, p.categoriaId)),
+                            categoria: categoriaEquipo(nombreDe(datos.categorias, p.categoriaId), p.nombre),
                           });
                           if (acuerdo && !d.precio) cambiar({ precio: p.precio });
                           setBuscaEquipo("");

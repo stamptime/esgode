@@ -35,7 +35,7 @@ const sinTildes = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLow
 const soloNumero = (s: string) => Number(s.replace(/\D/g, "").slice(0, 9));
 
 export default function NuevaVentaPage() {
-  const usuario = useRequerirRol(["staff", "admin"]);
+  const usuario = useRequerirRol(["staff", "asesor", "admin"]);
   const datos = useStore();
   const [vuelta, setVuelta] = useState(0);
   if (!usuario) return null;

@@ -2,7 +2,7 @@
 //
 //   node --env-file=.env.local scripts/db.mjs setup
 //       Crea las tablas y, si están vacías, carga los datos de ejemplo.
-//   node --env-file=.env.local scripts/db.mjs usuario <usuario> "<Nombre>" <admin|staff> <contraseña>
+//   node --env-file=.env.local scripts/db.mjs usuario <usuario> "<Nombre>" <admin|staff|asesor> <contraseña>
 //       Crea el usuario o le cambia nombre, rol y contraseña.
 //   node --env-file=.env.local scripts/db.mjs desactivar <usuario>
 
@@ -19,7 +19,7 @@ async function setup() {
       id text primary key default gen_random_uuid()::text,
       usuario text not null unique,
       nombre text not null,
-      rol text not null check (rol in ('admin', 'staff')),
+      rol text not null constraint usuarios_rol_check check (rol in ('admin', 'staff', 'asesor')),
       activo boolean not null default true,
       clave_hash text not null)`,
     sql`create table if not exists categorias (
@@ -170,6 +170,10 @@ const MIGRACIONES = {
     sql`alter table productos
       add column if not exists garantia int not null default 0 check (garantia between 0 and 60)`,
   ],
+  "2026-12-rol-asesor": [
+    sql`alter table usuarios drop constraint if exists usuarios_rol_check`,
+    sql`alter table usuarios add constraint usuarios_rol_check check (rol in ('admin', 'staff', 'asesor'))`,
+  ],
 };
 
 async function migrar() {
@@ -184,8 +188,8 @@ async function migrar() {
 
 async function usuario() {
   const [nombreUsuario, nombre, rol, clave] = args;
-  if (!nombreUsuario || !nombre || !["admin", "staff"].includes(rol) || !clave) {
-    throw new Error('Uso: usuario <usuario> "<Nombre>" <admin|staff> <contraseña>');
+  if (!nombreUsuario || !nombre || !["admin", "staff", "asesor"].includes(rol) || !clave) {
+    throw new Error('Uso: usuario <usuario> "<Nombre>" <admin|staff|asesor> <contraseña>');
   }
   await sql`
     insert into usuarios (usuario, nombre, rol, clave_hash)

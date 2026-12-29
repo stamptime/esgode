@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui";
 import { actualizarUsuario, crearUsuario, eliminarUsuario, useStore } from "@/lib/store";
 import type { Rol, Usuario } from "@/lib/types";
 
-const ROL: Record<Rol, string> = { admin: "Administrador", staff: "Staff" };
+const ROL: Record<Rol, string> = { admin: "Administrador", staff: "Staff", asesor: "Asesor de ventas" };
 
 export default function UsuariosPage() {
   const { listo, usuarios, usuario: yo } = useStore();
@@ -18,7 +18,7 @@ export default function UsuariosPage() {
   return (
     <Catalogo<Usuario>
       titulo="Usuarios y roles"
-      subtitulo="Quién puede ingresar y qué ve: el staff cotiza; administración configura."
+      subtitulo="Quién puede ingresar y qué puede hacer cada persona."
       textos={{
         nuevo: "Nuevo usuario",
         crear: "Crear usuario",
@@ -56,10 +56,12 @@ export default function UsuariosPage() {
           etiqueta: "Rol",
           tipo: "opcion",
           opciones: [
+            { valor: "asesor", etiqueta: ROL.asesor },
             { valor: "staff", etiqueta: ROL.staff },
             { valor: "admin", etiqueta: ROL.admin },
           ],
-          ayuda: "El staff solo usa la calculadora. El administrador también configura tasas, catálogo y usuarios.",
+          ayuda:
+            "Asesor de ventas: registra ventas y ve solo las suyas. Staff: calculadora, contratos y ventas del equipo. Administrador: todo, incluidos tasas, catálogo y usuarios.",
         },
         {
           clave: "clave",
@@ -73,7 +75,7 @@ export default function UsuariosPage() {
       valoresDe={(u) => ({
         nombre: u?.nombre ?? "",
         usuario: u?.usuario ?? "",
-        rol: u?.rol ?? "staff",
+        rol: u?.rol ?? "asesor",
         clave: "",
         activo: u?.activo ?? true,
       })}

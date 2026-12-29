@@ -1,12 +1,12 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import type { Venta, VentaNueva } from "@/lib/types";
+import type { Usuario, Venta, VentaNueva } from "@/lib/types";
 import { EMISOR, IVA, erroresVenta, limpiarVenta, resolverCatalogo, totalesVenta, type Catalogo } from "@/lib/ventas";
-import { Invalido, conSesion } from "./conSesion";
+import { ADMIN, Invalido, VENTAS, conSesion } from "./conSesion";
 import { sql } from "./db";
 
-// Acciones de ventas. El staff vende y descarga el comprobante; marcar la
+// Acciones de ventas. El staff y los asesores venden y descargan el comprobante; marcar la
 // factura electrónica como emitida y anular son de administración.
 
 export type RespuestaVenta = { ok: true; venta: Venta } | { ok: false; error: string; sinSesion?: boolean };
@@ -21,36 +21,40 @@ const COLUMNAS = sql.unsafe(`
 const aVenta = (f: Record<string, unknown>) =>
   ({ ...f, creadoEn: new Date(f.creadoEn as string | Date).toISOString() }) as Venta;
 
-async function leer(id: string): Promise<Venta> {
-  const filas = await sql`select ${COLUMNAS} from ventas where id = ${String(id)}`;
+/** La venta, si el usuario puede verla: el asesor solo ve las que registró. */
+async function leer(id: string, u: Usuario): Promise<Venta> {
+  const filas = await sql`select ${COLUMNAS} from ventas
+    where id = ${String(id)} and (${u.rol !== "asesor"}::boolean or creado_por_id = ${u.id})`;
   if (!filas[0]) throw new Invalido("Esa venta no existe. Vuelve al registro.");
   return aVenta(filas[0]);
 }
 
 export async function obtenerVenta(id: string): Promise<RespuestaVenta> {
-  return conSesion(false, async () => ({ venta: await leer(id) }));
+  return conSesion(VENTAS, async (u) => ({ venta: await leer(id, u) }));
 }
 
-/** Administración ve todo el registro; el staff, las ventas de las últimas dos semanas. */
+/** Administración ve todo el registro; el asesor, todas las suyas; el staff, las del equipo de las últimas dos semanas. */
 export async function listarVentas(): Promise<RespuestaVentas> {
-  return conSesion(false, async (u) => {
+  return conSesion(VENTAS, async (u) => {
     const filas =
       u.rol === "admin"
         ? await sql`select ${COLUMNAS} from ventas order by creado_en desc`
-        : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
+        : u.rol === "asesor"
+          ? await sql`select ${COLUMNAS} from ventas where creado_por_id = ${u.id} order by creado_en desc`
+          : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
     return { ventas: filas.map(aVenta) };
   });
 }
 
 /** Registra la venta, le asigna número y agrega al catálogo los productos que no estaban. `id` lo genera el formulario: si la respuesta se pierde y se reintenta, no se duplica. */
 export async function crearVenta(id: string, datos: VentaNueva): Promise<RespuestaVenta> {
-  return conSesion(false, async (u) => {
+  return conSesion(VENTAS, async (u) => {
     if (!/^[0-9a-f-]{36}$/.test(String(id))) throw new Invalido("Recarga la página y vuelve a intentar.");
     const v = limpiarVenta(datos);
     const [error] = Object.values(erroresVenta(v));
     if (error) throw new Invalido(error);
     // Reintento de una venta que sí quedó registrada: se devuelve esa, sin tocar el catálogo.
-    if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leer(id) };
+    if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leer(id, u) };
     const { total } = totalesVenta(v.lineas);
     const [categorias, marcas, productos] = await sql.transaction(
       [
@@ -89,13 +93,13 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
         if ((e as { code?: string }).code !== "23505" || intento >= 4) throw e;
       }
     }
-    return { venta: await leer(id) };
+    return { venta: await leer(id, u) };
   });
 }
 
 /** La factura se emite en el proveedor; aquí queda su número. */
 export async function marcarFacturada(id: string, numero: string): Promise<RespuestaVenta> {
-  return conSesion(true, async () => {
+  return conSesion(ADMIN, async (u) => {
     const n = String(numero ?? "")
       .trim()
       .slice(0, 40);
@@ -103,13 +107,13 @@ export async function marcarFacturada(id: string, numero: string): Promise<Respu
     const filas = await sql`update ventas set electronica = 'emitida', factura_numero = ${n}
       where id = ${String(id)} and electronica = 'pendiente' and not anulada returning id`;
     if (!filas.length) throw new Invalido("Esta venta no tiene una factura electrónica pendiente.");
-    return { venta: await leer(id) };
+    return { venta: await leer(id, u) };
   });
 }
 
 /** Una venta no se borra: se anula con un motivo y conserva su número. */
 export async function anularVenta(id: string, motivo: string): Promise<RespuestaVenta> {
-  return conSesion(true, async (u) => {
+  return conSesion(ADMIN, async (u) => {
     const m = String(motivo ?? "")
       .trim()
       .slice(0, 300);
@@ -117,6 +121,6 @@ export async function anularVenta(id: string, motivo: string): Promise<Respuesta
     const filas = await sql`update ventas set anulada = true, motivo_anulacion = ${`${m} (${u.nombre})`}
       where id = ${String(id)} and not anulada returning id`;
     if (!filas.length) throw new Invalido("Esta venta ya está anulada.");
-    return { venta: await leer(id) };
+    return { venta: await leer(id, u) };
   });
 }
