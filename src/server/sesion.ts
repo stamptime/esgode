@@ -44,6 +44,6 @@ export async function usuarioActual(): Promise<Usuario | null> {
   const [usuarioId, vence] = cuerpo.split(".");
   if (Number(vence) < Date.now() / 1000) return null;
   const filas = await sql`
-    select id, usuario, nombre, rol, activo from usuarios where id = ${usuarioId} and activo`;
+    select id, usuario, nombre, rol, activo, tienda_id as "tiendaId" from usuarios where id = ${usuarioId} and activo`;
   return (filas[0] as Usuario | undefined) ?? null;
 }

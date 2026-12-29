@@ -15,13 +15,14 @@ import {
   totalesVenta,
   type Catalogo,
 } from "@/lib/ventas";
-import { salidasDeVenta } from "@/lib/inventario";
+import { mismoEquipo, salidasDeVenta, verSerial } from "@/lib/inventario";
 import { ADMIN, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 import { borrarFotos } from "./fotos";
 import { COLUMNAS, aVenta, leerVenta } from "./registroVentas";
 import { devolucionSql, leerVariantes, salidaSql } from "./existencias";
+import { tiendaPara } from "./tiendas";
 
 // Acciones de ventas. El staff y los asesores venden y descargan el comprobante; marcar la
 // factura electrónica como emitida y anular son de administración.
@@ -33,14 +34,15 @@ export async function obtenerVenta(id: string): Promise<RespuestaVenta> {
   return conSesion(VENTAS, async (u) => ({ venta: await leerVenta(id, u) }));
 }
 
-/** Administración y coordinación ven todo el registro; asesores y ejecutivos, todas las suyas; el staff, las del equipo de las últimas dos semanas. */
+/** Administración y coordinación ven todo el registro; asesores y ejecutivos, todas las suyas; el staff, las de su tienda de las últimas dos semanas. */
 export async function listarVentas(): Promise<RespuestaVentas> {
   return conSesion(VENTAS, async (u) => {
     const filas = SUPERVISION.includes(u.rol)
       ? await sql`select ${COLUMNAS} from ventas order by creado_en desc`
       : SOLO_SUYAS.includes(u.rol)
         ? await sql`select ${COLUMNAS} from ventas where creado_por_id = ${u.id} order by creado_en desc`
-        : await sql`select ${COLUMNAS} from ventas where creado_en > now() - interval '14 days' order by creado_en desc`;
+        : await sql`select ${COLUMNAS} from ventas
+            where creado_en > now() - interval '14 days' and tienda_id = ${u.tiendaId} order by creado_en desc`;
     return { ventas: filas.map(aVenta) };
   });
 }
@@ -107,8 +109,8 @@ export async function quitarSoporte(id: string, archivo: string): Promise<Respue
   });
 }
 
-/** Registra la venta, le asigna número y agrega al catálogo los productos que no estaban. `id` lo genera el formulario: si la respuesta se pierde y se reintenta, no se duplica. */
-export async function crearVenta(id: string, datos: VentaNueva): Promise<RespuestaVenta> {
+/** Registra la venta en una tienda; lo que sale de otra queda como traslado por entregar. Le asigna número y agrega al catálogo los productos que no estaban. `id` lo genera el formulario: si la respuesta se pierde y se reintenta, no se duplica. */
+export async function crearVenta(id: string, datos: VentaNueva, tiendaId: string): Promise<RespuestaVenta> {
   return conSesion(VENTAS, async (u) => {
     if (!/^[0-9a-f-]{36}$/.test(String(id))) throw new Invalido("Recarga la página y vuelve a intentar.");
     const v = limpiarVenta(datos);
@@ -116,6 +118,7 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
     if (error) throw new Invalido(error);
     // Reintento de una venta que sí quedó registrada: se devuelve esa, sin tocar el catálogo.
     if ((await sql`select 1 from ventas where id = ${id}`).length) return { venta: await leerVenta(id, u) };
+    const tienda = await tiendaPara(u, tiendaId);
     const { total, descuento } = totalesVenta(v.lineas, descuentoEnPesos(v));
     const { nacimiento, ...cliente } = v.cliente; // la fecha queda solo en la base de clientes
     const clave = claveDocumento(cliente.documento);
@@ -148,7 +151,40 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
         (x) => [x.id, { ...x, tipo: "producto" as const, componentes: [] as Variante["componentes"] }] as const,
       ),
     ]);
-    const salidas = salidasDeVenta(lineas, conocidas);
+    const tiendas = await sql`select id, nombre from tiendas where activa`;
+    const nombreTienda = (x: string) => tiendas.find((t) => t.id === x)?.nombre ?? "otra tienda";
+    for (const l of lineas) {
+      // Un servicio o un producto que apenas se crea no salen de otra tienda.
+      const v = variantes.get(l.varianteId ?? "");
+      if (!v || v.tipo === "servicio" || l.tiendaId === tienda) l.tiendaId = null;
+      if (l.tiendaId && !tiendas.some((t) => t.id === l.tiendaId))
+        throw new Invalido(`La tienda de donde sale «${l.descripcion}» ya no está activa. Elige otra.`);
+      const de = l.tiendaId ?? tienda;
+      for (const imei of l.imeis ?? [])
+        for (const s of [...variantes.values()].flatMap((x) => x.stock))
+          if (s.tiendaId !== de && s.seriales.some((x) => mismoEquipo(x, imei)))
+            throw new Invalido(
+              `${verSerial(imei)} está en la tienda ${nombreTienda(s.tiendaId)}: en «${l.descripcion}» elige que sale de ahí.`,
+            );
+    }
+    const [enCamino] = await sql`select serial from unidades where estado = 'traslado'
+      and string_to_array(serial, '/') && ${lineas.flatMap((l) => (l.imeis ?? []).flatMap((x) => x.split("/")))}::text[] limit 1`;
+    if (enCamino)
+      throw new Invalido(
+        `${verSerial(enCamino.serial)} va en un traslado: primero márcalo como recibido en Traslados.`,
+      );
+    const deOtras = [...new Set(lineas.flatMap((l) => l.tiendaId ?? []))].map((origen) => ({
+      origen,
+      lineas: lineas
+        .filter((l) => l.tiendaId === origen)
+        .map((l) => ({
+          varianteId: l.varianteId,
+          descripcion: l.descripcion,
+          cantidad: l.cantidad,
+          imeis: l.imeis ?? [],
+        })),
+    }));
+    const salidas = salidasDeVenta(lineas, conocidas, tienda);
     const seriales = lineas.flatMap((l) => l.imeis ?? []);
     for (let intento = 0; ; intento++) {
       try {
@@ -164,9 +200,9 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
           ...(nuevos.productos.length ? [cubrirMarcasSql()] : []),
           ...creadas.map((x) => sql`insert into variantes (id, producto_id) values (${x.id}, ${x.productoId})`),
           sql`
-          insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, sin_iva, descuento, total, electronica, creado_por, creado_por_id,
+          insert into ventas (id, tienda_id, emisor, anio, numero, cliente, lineas, medio, notas, iva, sin_iva, descuento, total, electronica, creado_por, creado_por_id,
             pago, pagado_en, pagado_por)
-          select ${id}, ${EMISOR}, a.anio,
+          select ${id}, ${tienda}, ${EMISOR}, a.anio,
             (select coalesce(max(numero), 0) + 1 from ventas where emisor = ${EMISOR} and anio = a.anio),
             ${JSON.stringify(cliente)}::jsonb, ${JSON.stringify(lineas)}::jsonb, ${v.medio}, ${v.notas}, ${IVA}, ${v.sinIva}, ${descuento}, ${total},
             ${v.electronica ? "pendiente" : "no"}, ${u.nombre}, ${u.id},
@@ -174,6 +210,13 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
           from (select extract(year from now() at time zone 'America/Bogota')::int as anio) a
           on conflict (id) do nothing`,
           ...salidaSql(id, salidas, seriales, u),
+          ...deOtras.map(
+            (
+              t,
+            ) => sql`insert into traslados (id, origen_id, destino_id, estado, venta_id, lineas, creado_por, creado_por_id)
+              values (${randomUUID()}, ${t.origen}, ${tienda}, 'pendiente', ${id}, ${JSON.stringify(t.lineas)}::jsonb, ${u.nombre}, ${u.id})
+              on conflict (venta_id, origen_id) do nothing`,
+          ),
           // El cliente queda para la próxima venta; un dato en blanco no borra el que ya estaba.
           ...(clave
             ? [

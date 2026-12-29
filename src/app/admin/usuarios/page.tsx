@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui";
 import { actualizarUsuario, crearUsuario, eliminarUsuario, useStore } from "@/lib/store";
 import { PERMISOS, ROL, ROLES } from "@/lib/roles";
 import { erroresFicha, limpiarFicha, limpiarUsuario } from "@/lib/usuarios";
+import { useTiendas } from "@/lib/useTiendas";
 import type { FichaUsuario, Rol, Usuario } from "@/lib/types";
 
 type Fila = Usuario & FichaUsuario;
@@ -19,7 +20,9 @@ function usuarioDe(v: Valores, actual: Fila | null): string {
 }
 
 export default function UsuariosPage() {
-  const { listo, usuarios, usuario: yo } = useStore();
+  const { listo, usuarios, tiendas, usuario: yo } = useStore();
+  const { activas, varias, propia } = useTiendas();
+  const tiendaDe = (u: Usuario) => tiendas.find((t) => t.id === u.tiendaId)?.nombre ?? "";
   if (!listo) return null;
 
   const estado = (u: Usuario) => (
@@ -44,16 +47,17 @@ export default function UsuariosPage() {
         { key: "usuario", label: "Usuario", mono: true },
         { key: "cedula", label: "Cédula", render: (u) => u.cedula || "—" },
         { key: "rol", label: "Rol", render: (u) => ROL[u.rol] },
+        ...(varias ? [{ key: "tienda", label: "Tienda", render: tiendaDe }] : []),
         { key: "activo", label: "Estado", render: estado },
       ]}
       tarjeta={(u) => ({
         titulo: u.id === yo?.id ? `${u.nombre} (tú)` : u.nombre,
-        detalle: `${u.usuario} · ${ROL[u.rol]}`,
+        detalle: `${u.usuario} · ${ROL[u.rol]}${varias ? ` · ${tiendaDe(u)}` : ""}`,
         lado: u.activo ? null : estado(u),
       })}
       extra={<Invitaciones />}
       filas={usuarios}
-      textoDe={(u) => `${u.nombre} ${u.usuario} ${ROL[u.rol]} ${u.cedula} ${u.correo}`}
+      textoDe={(u) => `${u.nombre} ${u.usuario} ${ROL[u.rol]} ${u.cedula} ${u.correo} ${tiendaDe(u)}`}
       nombreDe={(u) => u.nombre}
       campos={[
         { clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Nombre Apellido" },
@@ -86,6 +90,13 @@ export default function UsuariosPage() {
           ayuda: ROLES.map((r) => `${ROL[r]}: ${PERMISOS[r]}.`).join(" "),
         },
         {
+          clave: "tiendaId",
+          etiqueta: "Tienda",
+          tipo: "opcion",
+          opciones: varias ? activas.map((t) => ({ valor: t.id, etiqueta: t.nombre })) : [],
+          ayuda: "Donde vende y lleva inventario. Administración y coordinación pueden trabajar en todas.",
+        },
+        {
           clave: "clave",
           etiqueta: "Contraseña",
           tipo: "texto",
@@ -102,6 +113,7 @@ export default function UsuariosPage() {
         nacimiento: u?.nacimiento ?? "",
         usuario: u?.usuario ?? "",
         rol: u?.rol ?? "asesor",
+        tiendaId: u?.tiendaId ?? propia,
         clave: "",
         activo: u?.activo ?? true,
       })}
@@ -133,6 +145,7 @@ export default function UsuariosPage() {
           usuario: usuarioDe(v, actual),
           rol: v.rol as Rol,
           activo: v.activo === true,
+          tiendaId: String(v.tiendaId),
           clave: String(v.clave) || undefined,
           ...limpiarFicha(v),
         };

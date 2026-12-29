@@ -15,6 +15,8 @@ import { INVENTARIO } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes, useVuelta } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { SelectorTienda } from "@/components/Tiendas";
 import { crearProductoInventario } from "@/server/inventario";
 import type { Identifica, ProductoNuevo, TipoProducto } from "@/lib/types";
 
@@ -45,7 +47,8 @@ function Formulario({
 }) {
   const router = useRouter();
   const { categorias, marcas } = useStore();
-  const { variantes, mapa } = useVariantes("inventario");
+  const { actual: tienda } = useTiendas();
+  const { variantes, mapa } = useVariantes("inventario", tienda);
   const [tipo, setTipo] = useState<TipoProducto>("producto");
   const [nombre, setNombre] = useState("");
   // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
@@ -86,7 +89,7 @@ function Formulario({
     setOcupado(true);
     setFallo("");
     try {
-      const { id } = await pedir(crearProductoInventario(datos));
+      const { id } = await pedir(crearProductoInventario(datos, tienda));
       refrescar();
       onCreado();
       router.replace(`/inventario/${id}`);
@@ -244,6 +247,7 @@ function Formulario({
           <section className="flex flex-col gap-3">
             <div className="es-caption-label">¿Hay unidades hoy?</div>
             <HayUnidades armado={armado} />
+            <SelectorTienda label="Quedan en" />
             <LlevaIdentifica valor={identifica} onChange={setIdentifica} />
             <FilasVariantes
               armado={armado}

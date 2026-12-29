@@ -12,10 +12,13 @@ import {
   totalesVenta,
   valorLinea,
 } from "@/lib/ventas";
+import { useStore } from "@/lib/store";
 import type { Venta } from "@/lib/types";
 
 /** Comprobante de venta en hoja carta, con los estilos del documento de los contratos. */
 export function Comprobante({ venta: v }: { venta: Venta }) {
+  const { tiendas } = useStore();
+  const tienda = tiendas.length > 1 ? tiendas.find((t) => t.id === v.tiendaId) : undefined;
   const e = EMISORES[v.emisor];
   const t = totalesVenta(v.lineas, v.descuento, v.iva);
   const c = v.cliente;
@@ -108,6 +111,11 @@ export function Comprobante({ venta: v }: { venta: Venta }) {
           <b>Forma de pago:</b> {nombreMedio(v.medio)}
           {v.anulada ? null : v.pago === "pagada" ? " · Pagada" : " · Pendiente de pago"}
         </div>
+        {tienda ? (
+          <div>
+            <b>Tienda:</b> {[tienda.nombre, tienda.direccion, tienda.telefono].filter(Boolean).join(" · ")}
+          </div>
+        ) : null}
         <div>
           <b>Atendido por:</b> {v.creadoPor}
         </div>

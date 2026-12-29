@@ -20,6 +20,8 @@ import { INVENTARIO } from "@/lib/roles";
 import { useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes, useVuelta } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { SelectorTienda } from "@/components/Tiendas";
 import { registrarEntrada } from "@/server/inventario";
 import type { LineaEntrada } from "@/lib/types";
 
@@ -33,7 +35,8 @@ export default function EntradaPage() {
 
 function Formulario({ onGuardada }: { onGuardada: () => void }) {
   const router = useRouter();
-  const { variantes, mapa, error } = useVariantes("inventario");
+  const { actual: tienda } = useTiendas();
+  const { variantes, mapa, error } = useVariantes("inventario", tienda);
   // El mismo id en cada reintento: la mercancía no se suma dos veces.
   const [id] = useState(() => crypto.randomUUID());
   const [lineas, setLineas] = useState<LineaEntrada[]>([]);
@@ -48,7 +51,7 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
     setOcupado(true);
     setFallo("");
     try {
-      await pedir(registrarEntrada(id, lineas, nota));
+      await pedir(registrarEntrada(id, lineas, nota, tienda));
       onGuardada();
       router.replace("/inventario");
     } catch (e) {
@@ -72,6 +75,7 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
       }
     >
       <Fallo texto={error} />
+      <SelectorTienda label="Llegó a" />
       {lineas.map((l, i) => {
         const v = mapa.get(l.varianteId);
         if (!v) return null;

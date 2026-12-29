@@ -12,16 +12,19 @@ import { CALCULADORA, SOLO_SUYAS, SUPERVISION, VENTAS } from "@/lib/roles";
 import { cerrarSesion, useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { ESTADOS_VENTA, estadoVenta, numeroVenta } from "@/lib/ventas";
+import { useTiendas } from "@/lib/useTiendas";
+import { AvisoTraslados, SelectorTienda } from "@/components/Tiendas";
 import { listarVentas } from "@/server/ventas";
 import type { Venta } from "@/lib/types";
 
-// Ventas en el celular: asesores y ejecutivos ven las suyas; el staff, las del equipo de las últimas dos semanas.
+// Ventas en el celular: asesores y ejecutivos ven las suyas; el staff, las de su tienda de las últimas dos semanas.
 
 export default function VentasPage() {
   const usuario = useRequerirRol(VENTAS);
   const router = useRouter();
   const [ventas, setVentas] = useState<Venta[] | null>(null);
   const [error, setError] = useState("");
+  const { varias } = useTiendas();
 
   useEffect(() => {
     if (usuario && SUPERVISION.includes(usuario.rol)) router.replace("/admin/ventas");
@@ -59,6 +62,15 @@ export default function VentasPage() {
         </Link>
       }
     >
+      <AvisoTraslados />
+      {varias ? (
+        <div className="flex items-center justify-between gap-3">
+          <SelectorTienda />
+          <Link href="/traslados" className="callout">
+            Traslados
+          </Link>
+        </div>
+      ) : null}
       {error ? (
         <div className="callout text-danger-text" role="alert">
           {error}

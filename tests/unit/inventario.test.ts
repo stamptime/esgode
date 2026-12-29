@@ -11,6 +11,7 @@ import {
   leerCodigo,
   limpiarProducto,
   nombreVariante,
+  enTienda,
   salidasDeVenta,
   atributosConocidos,
   cumpleAtributos,
@@ -130,10 +131,23 @@ describe("existencias", () => {
       { varianteId: "arreglo", cantidad: 1 },
       { varianteId: null, cantidad: 1 },
     ];
-    expect(salidasDeVenta(lineas, todas)).toEqual([
-      { varianteId: "cel", cantidad: 2 },
-      { varianteId: "forro", cantidad: 5 },
+    expect(salidasDeVenta(lineas, todas, "centro")).toEqual([
+      { varianteId: "cel", tiendaId: "centro", cantidad: 2 },
+      { varianteId: "forro", tiendaId: "centro", cantidad: 5 },
     ]);
+    // Lo que sale de otra tienda va aparte, también los componentes de un combo.
+    const deNorte = lineas.map((l, i) => (i ? l : { ...l, tiendaId: "norte" }));
+    expect(salidasDeVenta(deNorte, todas, "centro")).toEqual([
+      { varianteId: "cel", tiendaId: "norte", cantidad: 2 },
+      { varianteId: "forro", tiendaId: "centro", cantidad: 1 },
+      { varianteId: "forro", tiendaId: "norte", cantidad: 4 },
+    ]);
+  });
+  it("enTienda deja lo de una sola tienda; sin tienda, el total", () => {
+    const x = v("x", { existencias: 3, seriales: [A, B], stock: [{ tiendaId: "norte", cantidad: 1, seriales: [B] }] });
+    expect(enTienda(x, "norte")).toMatchObject({ existencias: 1, seriales: [B] });
+    expect(enTienda(x, "sur")).toMatchObject({ existencias: 0, seriales: [] });
+    expect(enTienda(x, "")).toBe(x);
   });
   it("avisa lo agotado, lo que se acaba y lo que no cuadra", () => {
     expect(estadoStock(v("x", { existencias: 0 }))).toBe("agotado");

@@ -6,6 +6,8 @@ import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { Button, SegmentedControl, StatCard } from "@/components/ui";
 import { cop, fechaHora } from "@/lib/formato";
 import { pedir } from "@/lib/useContrato";
+import { useTiendas } from "@/lib/useTiendas";
+import { AvisoTraslados, SelectorTienda } from "@/components/Tiendas";
 import { useVentasEnVivo } from "@/lib/useVentasEnVivo";
 import { nombreMedio, numeroVenta, porCobrar, resumenPagos, sumaVentas } from "@/lib/ventas";
 import { marcarPago } from "@/server/ventas";
@@ -28,7 +30,9 @@ const ventasTxt = (n: number) => `${n} ${n === 1 ? "venta" : "ventas"}`;
 const RECIENTES = 15;
 
 export default function DashboardPage() {
-  const { ventas, error, cambiar } = useVentasEnVivo();
+  const { ventas: todas, error, cambiar } = useVentasEnVivo();
+  const tienda = useTiendas();
+  const ventas = todas && todas.filter((v) => !tienda.vista || v.tiendaId === tienda.vista);
   const [periodo, setPeriodo] = useState<Periodo>("hoy");
 
   if (!ventas) {
@@ -43,6 +47,9 @@ export default function DashboardPage() {
   const inicio = desde(periodo);
   const delPeriodo = ventas.filter((v) => new Date(v.creadoEn) >= inicio);
   const r = resumenPagos(delPeriodo);
+  const porTienda = tienda.activas
+    .map((t) => ({ nombre: t.nombre, ...resumenPagos(delPeriodo.filter((v) => v.tiendaId === t.id)) }))
+    .sort((a, b) => b.total - a.total);
   // Lo que se debe no depende del periodo: primero lo más antiguo.
   const deuda = ventas.filter(porCobrar).reverse();
 
@@ -62,6 +69,9 @@ export default function DashboardPage() {
           onChange={(v) => setPeriodo(v as Periodo)}
         />
       </header>
+
+      <AvisoTraslados />
+      <SelectorTienda todas />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:gap-4">
         <StatCard label="Vendido" value={cop(r.total)} hint={ventasTxt(r.ventas)} />
@@ -88,27 +98,38 @@ export default function DashboardPage() {
             ventas={delPeriodo.slice(0, RECIENTES)}
             vacio="Aún no hay ventas en este periodo."
           />
-          <section className="es-card flex flex-col px-4 py-3" aria-label="Por asesor">
-            <h2 className="headline m-0">Por asesor</h2>
-            {r.asesores.map((a) => (
-              <div key={a.nombre} className="fila">
-                <span className="min-w-0">
-                  {a.nombre}
-                  <span className="footnote block text-ink-secondary">
-                    {ventasTxt(a.ventas)}
-                    {a.pendiente ? ` · ${cop(a.pendiente)} pendiente` : ""}
-                  </span>
-                </span>
-                <span className="data whitespace-nowrap">{cop(a.total)}</span>
-              </div>
-            ))}
-            {r.asesores.length ? null : (
-              <div className="callout py-3 text-ink-secondary">Aún no hay ventas en este periodo.</div>
-            )}
-          </section>
+          {tienda.varias && !tienda.vista ? <Cifras titulo="Por tienda" filas={porTienda} /> : null}
+          <Cifras titulo="Por asesor" filas={r.asesores} />
         </div>
       </div>
     </main>
+  );
+}
+
+/** Lo vendido y lo pendiente de cada tienda o asesor. */
+function Cifras(props: {
+  titulo: string;
+  filas: { nombre: string; ventas: number; total: number; pendiente: number }[];
+}) {
+  return (
+    <section className="es-card flex flex-col px-4 py-3" aria-label={props.titulo}>
+      <h2 className="headline m-0">{props.titulo}</h2>
+      {props.filas.map((a) => (
+        <div key={a.nombre} className="fila">
+          <span className="min-w-0">
+            {a.nombre}
+            <span className="footnote block text-ink-secondary">
+              {ventasTxt(a.ventas)}
+              {a.pendiente ? ` · ${cop(a.pendiente)} pendiente` : ""}
+            </span>
+          </span>
+          <span className="data whitespace-nowrap">{cop(a.total)}</span>
+        </div>
+      ))}
+      {props.filas.length ? null : (
+        <div className="callout py-3 text-ink-secondary">Aún no hay ventas en este periodo.</div>
+      )}
+    </section>
   );
 }
 

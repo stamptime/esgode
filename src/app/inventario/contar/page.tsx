@@ -14,6 +14,8 @@ import { INVENTARIO } from "@/lib/roles";
 import { useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { SelectorTienda } from "@/components/Tiendas";
 import { aplicarConteo, cancelarConteo, contar, iniciarConteo, verConteo } from "@/server/inventario";
 import type { Conteo, LineaConteo, Variante } from "@/lib/types";
 
@@ -24,7 +26,8 @@ const TODO = "";
 
 export default function ContarPage() {
   const usuario = useRequerirRol(INVENTARIO);
-  return usuario ? <Pantalla /> : null;
+  const { actual } = useTiendas();
+  return usuario ? <Pantalla key={actual} tienda={actual} /> : null;
 }
 
 function textoDiferencia(l: LineaConteo): string {
@@ -34,10 +37,10 @@ function textoDiferencia(l: LineaConteo): string {
   return d.faltan.length ? "IMEI distintos" : "Cuadra";
 }
 
-function Pantalla() {
+function Pantalla({ tienda }: { tienda: string }) {
   const router = useRouter();
   const { categorias } = useStore();
-  const { variantes, error } = useVariantes("inventario");
+  const { variantes, error } = useVariantes("inventario", tienda);
   const [conteo, setConteo] = useState<Conteo | null | undefined>();
   const [categoria, setCategoria] = useState(TODO);
   const [busca, setBusca] = useState("");
@@ -45,12 +48,12 @@ function Pantalla() {
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState("");
 
-  const leer = async () => setConteo((await pedir(verConteo())).conteo);
+  const leer = async () => setConteo((await pedir(verConteo(tienda))).conteo);
   useEffect(() => {
-    pedir(verConteo())
+    pedir(verConteo(tienda))
       .then((r) => setConteo(r.conteo))
       .catch((e: Error) => setFallo(e.message));
-  }, []);
+  }, [tienda]);
 
   async function hacer(tarea: () => Promise<unknown>) {
     setOcupado(true);
@@ -86,7 +89,7 @@ function Pantalla() {
               disabled={ocupado}
               onClick={() =>
                 hacer(async () => {
-                  await pedir(iniciarConteo(categoria || null));
+                  await pedir(iniciarConteo(categoria || null, tienda));
                   await leer();
                 })
               }
@@ -96,6 +99,7 @@ function Pantalla() {
           </>
         }
       >
+        <SelectorTienda label="Tienda que cuentas" />
         <ol className="callout m-0 flex flex-col gap-2 pl-5 text-ink-secondary">
           <li>Elige qué vas a contar.</li>
           <li>Cuenta cada producto y guárdalo. Si hay 0, también guárdalo.</li>
@@ -141,6 +145,7 @@ function Pantalla() {
         </>
       }
     >
+      <SelectorTienda label="Tienda que cuentas" />
       <TextField
         className="max-w-none"
         placeholder="Buscar nombre, código o IMEI"
@@ -177,7 +182,7 @@ function Pantalla() {
           const accion = cerrar === "cancelar" ? cancelarConteo : aplicarConteo;
           setCerrar(null);
           hacer(async () => {
-            await pedir(accion(conteo.id));
+            await pedir(accion(conteo.id, tienda));
             setConteo(null);
             router.push("/inventario");
           });

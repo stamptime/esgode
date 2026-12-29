@@ -364,6 +364,75 @@ const MIGRACIONES = {
   ],
   // Fotos o PDF con que pagó el cliente, en el almacenamiento privado.
   "2026-12-soportes": [sql`alter table ventas add column if not exists soportes jsonb not null default '[]'`],
+  // Varias tiendas. Lo que ya había queda en «principal», que también es el valor por defecto de las columnas.
+  // `existencias` guarda cuánto hay en cada tienda y la mantiene un disparador con cada movimiento;
+  // `variantes.existencias` sigue siendo el total.
+  "2026-12-tiendas": [
+    sql`create table tiendas (
+      id text primary key,
+      nombre text not null,
+      direccion text not null default '',
+      telefono text not null default '',
+      activa boolean not null default true,
+      creado_en timestamptz not null default now())`,
+    sql`create unique index tiendas_nombre on tiendas (lower(nombre))`,
+    sql`insert into tiendas (id, nombre, direccion) values ('principal', 'Principal', 'Carrera 22 # 09-34, Yopal, Casanare')`,
+    sql`alter table usuarios add column tienda_id text not null default 'principal' references tiendas`,
+    sql`alter table invitaciones add column tienda_id text not null default 'principal' references tiendas`,
+    sql`alter table ventas add column tienda_id text not null default 'principal' references tiendas`,
+    sql`alter table movimientos add column tienda_id text not null default 'principal' references tiendas`,
+    sql`alter table unidades add column tienda_id text not null default 'principal' references tiendas`,
+    sql`alter table conteos add column tienda_id text not null default 'principal' references tiendas`,
+    sql`create table existencias (
+      variante_id text not null references variantes on delete cascade,
+      tienda_id text not null references tiendas,
+      cantidad int not null default 0,
+      primary key (variante_id, tienda_id))`,
+    sql`insert into existencias select id, 'principal', existencias from variantes`,
+    sql`create function sumar_movimiento() returns trigger language plpgsql as $$
+      begin
+        insert into existencias (variante_id, tienda_id, cantidad) values (new.variante_id, new.tienda_id, new.cantidad)
+        on conflict (variante_id, tienda_id) do update set cantidad = existencias.cantidad + excluded.cantidad;
+        return null;
+      end $$`,
+    sql`create trigger movimientos_existencias after insert on movimientos for each row execute function sumar_movimiento()`,
+    // Una venta o un traslado puede mover la misma variante en dos tiendas.
+    sql`drop index movimientos_venta`,
+    sql`create unique index movimientos_venta on movimientos (venta_id, variante_id, tipo, tienda_id) where venta_id is not null`,
+    sql`drop index movimientos_operacion`,
+    sql`create unique index movimientos_operacion on movimientos (operacion, variante_id, tienda_id) where operacion is not null`,
+    sql`alter table movimientos drop constraint movimientos_tipo_check`,
+    sql`alter table movimientos add constraint movimientos_tipo_check
+      check (tipo in ('entrada', 'venta', 'anulacion', 'baja', 'conteo', 'traslado'))`,
+    // Un equipo en camino sigue siendo de la empresa: su IMEI no puede entrar por otro lado.
+    sql`alter table unidades drop constraint unidades_estado_check`,
+    sql`alter table unidades add constraint unidades_estado_check check (estado in ('disponible', 'vendida', 'baja', 'traslado'))`,
+    sql`drop index unidades_serial`,
+    sql`create unique index unidades_serial on unidades (serial) where estado in ('disponible', 'traslado')`,
+    sql`drop index conteos_abierto`,
+    sql`create unique index conteos_abierto on conteos (tienda_id) where estado = 'abierto'`,
+    sql`create table traslados (
+      id text primary key,
+      numero serial unique,
+      origen_id text not null references tiendas,
+      destino_id text not null references tiendas,
+      estado text not null check (estado in ('pendiente', 'enviado', 'recibido', 'cancelado')),
+      venta_id text references ventas on delete cascade,
+      lineas jsonb not null,
+      nota text not null default '',
+      creado_por text not null,
+      creado_por_id text,
+      creado_en timestamptz not null default now(),
+      enviado_por text,
+      enviado_en timestamptz,
+      recibido_por text,
+      recibido_en timestamptz,
+      cancelado_por text,
+      cancelado_en timestamptz,
+      check (origen_id <> destino_id),
+      unique (venta_id, origen_id))`,
+    sql`create index traslados_abiertos on traslados (estado) where estado in ('pendiente', 'enviado')`,
+  ],
 };
 
 async function migrar() {

@@ -6,6 +6,7 @@ import { Wordmark } from "./Mark";
 import { Button, SidebarNav, cx, type SidebarItem } from "./ui";
 import { ROL } from "@/lib/roles";
 import { cerrarSesion } from "@/lib/store";
+import { useTiendas } from "@/lib/useTiendas";
 import type { Usuario } from "@/lib/types";
 
 // Las secciones sin ruta aún no están diseñadas (docs/handoff/design-system/screens.md).
@@ -14,6 +15,8 @@ const RUTAS: Record<string, string> = {
   clientes: "/admin/clientes",
   ventas: "/admin/ventas",
   inventario: "/inventario",
+  traslados: "/traslados",
+  tiendas: "/admin/tiendas",
   tasas: "/admin/tasas",
   financieras: "/admin/financieras",
   calc: "/calculadora",
@@ -28,17 +31,19 @@ const NAV: SidebarItem[] = [
   { id: "conversaciones", label: "Conversaciones", icon: "chat", disabled: true },
   { id: "ventas", label: "Ventas", icon: "cart" },
   { id: "inventario", label: "Inventario", icon: "box" },
+  { id: "traslados", label: "Traslados", icon: "truck" },
   { section: "Crédito" },
   { id: "tasas", label: "Tasas", icon: "chart" },
   { id: "financieras", label: "Financieras", icon: "check" },
   { id: "calc", label: "Calculadora", icon: "plus" },
   { id: "contratos", label: "Contratos", icon: "check" },
   { section: "Equipo" },
+  { id: "tiendas", label: "Tiendas", icon: "store" },
   { id: "usuarios", label: "Usuarios y roles", icon: "person" },
 ];
 
 const NAV_COORDINADOR = NAV.filter(
-  (i) => "id" in i && ["dashboard", "clientes", "ventas", "inventario"].includes(i.id),
+  (i) => "id" in i && ["dashboard", "clientes", "ventas", "inventario", "traslados"].includes(i.id),
 );
 
 export function AdminSidebar({
@@ -53,11 +58,15 @@ export function AdminSidebar({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { varias } = useTiendas();
+  const items = (usuario.rol === "admin" ? NAV : NAV_COORDINADOR).filter(
+    (i) => varias || !("id" in i && i.id === "traslados"),
+  );
   const activo = Object.keys(RUTAS).find((id) => pathname.startsWith(RUTAS[id]));
   return (
     <SidebarNav
       className={cx("sticky top-0 h-dvh flex-none", className)}
-      items={usuario.rol === "admin" ? NAV : NAV_COORDINADOR}
+      items={items}
       activeId={activo}
       onSelect={(id) => {
         if (!RUTAS[id]) return;

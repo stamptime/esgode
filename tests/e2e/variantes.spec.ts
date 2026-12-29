@@ -22,7 +22,7 @@ test("se filtra por variante y un producto se descontinúa sin perder lo que que
   await admin.getByRole("group", { name: "Azul · Nuevo" }).getByLabel("Cantidad", { exact: true }).fill("2");
   await admin.getByRole("button", { name: "Guardar producto" }).click();
   await admin.waitForURL(/\/inventario\/[0-9a-f-]{36}$/);
-  await expect(admin.getByText("4 variantes · 5 unidades en total")).toBeVisible();
+  await expect(admin.getByText(/^4 variantes · 5 unidades en /)).toBeVisible();
 
   // Negro y usado: una sola variante, con sus unidades.
   await admin.goto("/inventario");
@@ -114,7 +114,7 @@ test("los valores y tipos de variante propios se reúsan en otros productos", as
   await nueva.getByRole("group", { name: "Negro · Cuero" }).getByLabel("Cantidad", { exact: true }).fill("4");
   await nueva.getByRole("button", { name: "Guardar 2 variantes" }).click();
   await expect(admin.getByRole("region", { name: /Azul · Cuero$/ })).toBeVisible();
-  await expect(admin.getByText("3 variantes · 4 unidades en total")).toBeVisible();
+  await expect(admin.getByText(/^3 variantes · 4 unidades en /)).toBeVisible();
 
   // Con un tipo nuevo escrito ahí mismo.
   await admin.getByRole("button", { name: "Agregar variantes" }).click();
@@ -138,7 +138,7 @@ test("los valores y tipos de variante propios se reúsan en otros productos", as
   const blanco = admin.getByRole("region", { name: /Blanco · Cuero$/ });
   await expect(blanco).toContainText("Costo promedio: $ 20.000");
   await expect(blanco).toContainText("$ 45.000");
-  await expect(admin.getByText(/unidades en total/)).toContainText("11 unidades");
+  await expect(admin.getByText(/unidades en (total|Principal)$/)).toContainText("11 unidades");
   await expect(admin.getByText(/Corrección al editar/)).toBeVisible();
   await admin.goto("/inventario");
   await admin.getByRole("button", { name: /^Filtrar por variante/ }).click();

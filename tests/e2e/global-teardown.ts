@@ -17,6 +17,8 @@ export default async function globalTeardown() {
     await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"} returning id, soportes`;
   for (const v of ventas)
     if (v.soportes.length) await del(v.soportes.map((s: { archivo: string }) => `ventas/${v.id}/${s.archivo}`));
+  const tiendas = (await sql`select id from tiendas where nombre like ${"%" + MARCA + "%"}`).map((t) => t.id);
+  await sql`delete from traslados where origen_id = any(${tiendas}::text[]) or destino_id = any(${tiendas}::text[])`;
   await sql`delete from clientes where nombre like ${"%" + MARCA + "%"}`;
   // Los movimientos y combos protegen sus variantes: se quitan antes que la categoría.
   const prueba = "%" + MARCA + "%";
@@ -27,9 +29,10 @@ export default async function globalTeardown() {
   // La categoría de prueba se lleva sus productos; las marcas que solo estaban ahí quedan sueltas.
   await sql`delete from categorias where nombre like ${"%" + MARCA + "%"}`;
   await sql`delete from marcas m where not exists (select 1 from marca_categorias k where k.marca_id = m.id)`;
-  await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.coordina', 'prueba.ejecutivo')
+  await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.coordina', 'prueba.ejecutivo', 'prueba.norte.staff', 'prueba.norte.asesor')
     or nombre in ('Asesor de pruebas', 'Registro de pruebas', 'Registro de pruebas previo')`;
   await sql`delete from invitaciones where creado_por = 'Admin de pruebas'`;
+  await sql`delete from tiendas where id = any(${tiendas}::text[])`;
   rmSync(ARCHIVO_ESTADO, { force: true });
   console.log(`Limpieza: ${filas.length} contratos de prueba borrados.`);
 }

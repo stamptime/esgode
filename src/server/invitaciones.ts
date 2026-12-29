@@ -8,6 +8,7 @@ import { ADMIN, ROLES } from "@/lib/roles";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 import { abrirSesion } from "./sesion";
+import { tiendaPara } from "./tiendas";
 import { usuarioValido } from "./usuarioValido";
 
 // Links de registro de un solo uso. Administración define el rol al generarlo;
@@ -19,12 +20,13 @@ const NO_SIRVE = "Este link ya se usó o venció. Pídele uno nuevo a administra
 /** El token solo se devuelve aquí: después no hay forma de volver a verlo. */
 export async function crearInvitacion(
   rol: Rol,
+  tiendaId: string,
 ): Promise<{ ok: true; token: string } | { ok: false; error: string; sinSesion?: boolean }> {
   return conSesion(ADMIN, async (u) => {
     if (!ROLES.includes(rol)) throw new Invalido("Elige el rol del usuario.");
     const token = randomBytes(32).toString("base64url");
-    await sql`insert into invitaciones (id, token_hash, rol, creado_por, vence_en)
-      values (${randomUUID()}, ${hashToken(token)}, ${rol}, ${u.nombre}, now() + make_interval(mins => ${MINUTOS_INVITACION}::int))`;
+    await sql`insert into invitaciones (id, tienda_id, token_hash, rol, creado_por, vence_en)
+      values (${randomUUID()}, ${await tiendaPara(u, tiendaId)}, ${hashToken(token)}, ${rol}, ${u.nombre}, now() + make_interval(mins => ${MINUTOS_INVITACION}::int))`;
     return { token };
   });
 }
@@ -33,7 +35,8 @@ export async function listarInvitaciones(): Promise<
   { ok: true; invitaciones: Invitacion[] } | { ok: false; error: string; sinSesion?: boolean }
 > {
   return conSesion(ADMIN, async () => {
-    const filas = await sql`select id, rol, creado_por as "creadoPor", vence_en as "venceEn" from invitaciones
+    const filas =
+      await sql`select id, rol, tienda_id as "tiendaId", creado_por as "creadoPor", vence_en as "venceEn" from invitaciones
       where usada_en is null and vence_en > now() order by creado_en desc`;
     return {
       invitaciones: filas.map((f) => ({ ...f, venceEn: new Date(f.venceEn).toISOString() })) as Invitacion[],
@@ -68,7 +71,7 @@ export async function verInvitacion(
 /** Crea la cuenta con el rol del link, lo gasta y deja la sesión abierta. */
 export async function registrarse(
   token: string,
-  datos: Omit<UsuarioEditable, "usuario" | "rol" | "activo">,
+  datos: Omit<UsuarioEditable, "usuario" | "rol" | "activo" | "tiendaId">,
 ): Promise<{ ok: true; rol: Rol } | { ok: false; error: string }> {
   try {
     const invitacion = await vigente(token);
@@ -85,7 +88,7 @@ export async function registrarse(
     );
     if (error) throw new Invalido(error);
     const { rol } = invitacion;
-    const u = usuarioValido({ ...datos, usuario: ficha.cedula, rol, activo: true }, true);
+    const u = usuarioValido({ ...datos, usuario: ficha.cedula, rol, activo: true, tiendaId: "" }, true);
     const id = randomUUID();
     // Una sola sentencia: si dos personas envían el mismo link, solo una lo gasta; y si la
     // cédula ya tiene cuenta, falla todo y el link sigue sirviendo.
@@ -93,10 +96,10 @@ export async function registrarse(
       with i as (
         update invitaciones set usada_en = now(), usuario_id = ${id}
         where token_hash = ${hashToken(token)} and usada_en is null and vence_en > now()
-        returning rol
+        returning rol, tienda_id
       )
-      insert into usuarios (id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)
-      select ${id}, ${u.usuario}, ${u.nombre}, i.rol, true, ${hashClave(u.clave)}, ${u.cedula}, ${u.correo},
+      insert into usuarios (id, tienda_id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)
+      select ${id}, i.tienda_id, ${u.usuario}, ${u.nombre}, i.rol, true, ${hashClave(u.clave)}, ${u.cedula}, ${u.correo},
         ${u.direccion}, ${u.nacimiento}::date
       from i returning rol`;
     if (!filas.length) throw new Invalido(NO_SIRVE);

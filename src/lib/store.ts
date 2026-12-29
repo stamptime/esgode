@@ -6,7 +6,17 @@ import * as servidor from "@/server/acciones";
 import { borrarBorrador } from "./borrador";
 import type { Resultado } from "@/server/acciones";
 import { inicioDe } from "./roles";
-import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuario, UsuarioEditable } from "./types";
+import type {
+  AjustesContratos,
+  Datos,
+  Producto,
+  Rol,
+  Tasa,
+  TasaEditable,
+  Tienda,
+  Usuario,
+  UsuarioEditable,
+} from "./types";
 
 // Copia en el navegador de lo que vive en la base de datos. Se carga al abrir,
 // se refresca al volver a la pestaña y cada minuto, y cada escritura pasa por
@@ -19,6 +29,7 @@ interface Estado extends Datos {
 }
 
 const VACIO: Datos = {
+  tiendas: [],
   categorias: [],
   marcas: [],
   financieras: [],
@@ -195,6 +206,10 @@ export const crearTasa = (clave: Pick<Tasa, "categoriaId" | "marcaId" | "financi
   escribir(servidor.crearTasa(clave, datos));
 export const actualizarTasa = (id: string, datos: TasaEditable) => escribir(servidor.actualizarTasa(id, datos));
 export const eliminarTasa = (id: string) => escribir(servidor.eliminarTasa(id));
+
+export const guardarTienda = (id: string | null, datos: Omit<Tienda, "id">) =>
+  escribir(servidor.guardarTienda(id, datos));
+export const eliminarTienda = (id: string) => escribir(servidor.eliminarTienda(id));
 
 export const crearUsuario = (datos: UsuarioEditable) => escribir(servidor.crearUsuario(datos));
 export const actualizarUsuario = (id: string, datos: UsuarioEditable) =>

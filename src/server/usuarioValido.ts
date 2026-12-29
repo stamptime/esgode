@@ -25,5 +25,13 @@ export function usuarioValido(u: UsuarioEditable, claveObligatoria: boolean) {
   const ficha = limpiarFicha(u);
   const [error] = Object.values(erroresFicha(ficha));
   if (error) throw new Invalido(error);
-  return { usuario, nombre: nombreValido(u.nombre), rol: u.rol, activo: u.activo === true, clave, ...ficha };
+  return {
+    usuario,
+    nombre: nombreValido(u.nombre),
+    rol: u.rol,
+    activo: u.activo === true,
+    tiendaId: String(u.tiendaId),
+    clave,
+    ...ficha,
+  };
 }

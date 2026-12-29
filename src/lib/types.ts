@@ -10,6 +10,15 @@ export interface Usuario {
   nombre: string;
   rol: Rol;
   activo: boolean;
+  tiendaId: string; // donde trabaja; administración y coordinación pueden actuar en todas
+}
+
+export interface Tienda {
+  id: string;
+  nombre: string;
+  direccion: string;
+  telefono: string;
+  activa: boolean;
 }
 
 /** Datos personales de quien usa la cuenta; opcionales y solo los ve administración. */
@@ -24,6 +33,7 @@ export interface FichaUsuario {
 export interface Invitacion {
   id: string;
   rol: Rol;
+  tiendaId: string;
   creadoPor: string;
   venceEn: string; // 30 minutos después de generarlo
 }
@@ -78,8 +88,9 @@ export interface Variante {
   precio: number;
   garantia: number;
   minimo: number; // avisa al llegar a esta cantidad; 0 no avisa
-  existencias: number;
-  seriales: string[]; // los disponibles
+  existencias: number; // en todas las tiendas, o en una si pasó por enTienda()
+  seriales: string[]; // los disponibles, igual
+  stock: { tiendaId: string; cantidad: number; seriales: string[] }[]; // lo que hay en cada tienda
   componentes: { varianteId: string; cantidad: number }[];
   activa: boolean; // se puede vender hoy
   habilitada: boolean; // el interruptor de la variante, aunque el producto no se venda
@@ -91,7 +102,7 @@ export interface Variante {
 export interface Movimiento {
   id: string;
   varianteId: string;
-  tipo: "entrada" | "venta" | "anulacion" | "baja" | "conteo";
+  tipo: "entrada" | "venta" | "anulacion" | "baja" | "conteo" | "traslado";
   cantidad: number;
   saldo: number;
   motivo: string;
@@ -129,6 +140,30 @@ export interface LineaEntrada {
   costo: number | null;
 }
 
+export interface LineaTraslado {
+  varianteId: string | null;
+  descripcion: string;
+  cantidad: number;
+  imeis: string[];
+}
+/** Productos que van de una tienda a otra: de una venta, o mercancía. */
+export interface Traslado {
+  id: string;
+  numero: number;
+  origenId: string;
+  destinoId: string;
+  estado: "pendiente" | "enviado" | "recibido" | "cancelado"; // pendiente: vendido, sin entregar
+  ventaId: string | null;
+  lineas: LineaTraslado[];
+  nota: string;
+  creadoPor: string;
+  creadoEn: string;
+  enviadoPor: string | null;
+  enviadoEn: string | null;
+  recibidoPor: string | null;
+  recibidoEn: string | null;
+}
+
 export interface Conteo {
   id: string;
   categoriaId: string | null;
@@ -164,6 +199,7 @@ export type TasaEditable = Pick<Tasa, "tipo" | "tasa" | "plazos" | "inicialMin" 
 
 /** Lo que el admin configura. */
 export interface Datos {
+  tiendas: Tienda[];
   categorias: Categoria[];
   marcas: Marca[];
   financieras: Financiera[];
@@ -296,6 +332,7 @@ export type MedioPago = "efectivo" | "transferencia" | "tarjeta" | "credito";
 export interface LineaVenta {
   productoId: string | null; // null si no está en el catálogo
   varianteId?: string | null; // la que sale del inventario
+  tiendaId?: string | null; // de qué tienda sale, si no es la que vende
   descripcion: string; // copia del nombre: el comprobante no cambia si cambia el catálogo
   detalle: string; // serial, color…
   identifica?: Identifica; // qué se pide al venderlo
@@ -354,6 +391,7 @@ export interface Venta extends Omit<VentaNueva, "cliente" | "electronica" | "lin
   pagadoPor: string | null;
   lineas: LineaVenta[];
   id: string;
+  tiendaId: string; // la que vendió
   emisor: Acreedor; // siempre ELEX en las ventas nuevas
   anio: number;
   numero: number; // consecutivo por emisor y año

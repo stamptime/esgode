@@ -5,16 +5,16 @@ import { cop } from "@/lib/formato";
 import { pedir } from "@/lib/useContrato";
 import { resumenCostos, type ResumenCostos } from "@/server/inventario";
 
-/** Solo administración: cuánto cuesta lo que hay y cuánto se ha ganado este mes. */
-export function Costos() {
+/** Solo administración: cuánto cuesta lo que hay y cuánto se ha ganado este mes, en una tienda o en todas. */
+export function Costos({ tiendaId }: { tiendaId: string }) {
   const [r, setR] = useState<ResumenCostos | null>(null);
   useEffect(() => {
     // Sin este resumen el inventario se puede usar igual.
-    pedir(resumenCostos()).then(
+    pedir(resumenCostos(tiendaId)).then(
       (x) => setR(x.resumen),
       () => {},
     );
-  }, []);
+  }, [tiendaId]);
   if (!r) return null;
   const cifras = [
     {

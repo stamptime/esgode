@@ -246,6 +246,7 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
     lineas: (Array.isArray(v?.lineas) ? v.lineas : []).slice(0, MAX_LINEAS).map((l) => ({
       productoId: l?.productoId ? texto(l.productoId, 60) : null,
       varianteId: l?.varianteId ? texto(l.varianteId, 60) : null,
+      tiendaId: l?.tiendaId ? texto(l.tiendaId, 60) : null,
       descripcion: texto(l?.descripcion, 120),
       detalle: texto(l?.detalle, 80),
       identifica: IDENTIFICAS.find((x) => x && x === l?.identifica),

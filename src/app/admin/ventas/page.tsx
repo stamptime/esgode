@@ -21,6 +21,8 @@ import { EstadoPagoBadge } from "@/components/ventas/EstadoPagoBadge";
 import { textoSeriales } from "@/lib/inventario";
 import { useSesion } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
+import { useTiendas } from "@/lib/useTiendas";
+import { SelectorTienda } from "@/components/Tiendas";
 import { useVentasEnVivo } from "@/lib/useVentasEnVivo";
 import {
   ESTADOS_VENTA,
@@ -72,7 +74,9 @@ const COLUMNAS: DataColumn<Venta>[] = [
 ];
 
 export default function RegistroVentasPage() {
-  const { ventas, error, cambiar } = useVentasEnVivo();
+  const { ventas: todas, error, cambiar } = useVentasEnVivo();
+  const tienda = useTiendas();
+  const ventas = todas && todas.filter((v) => !tienda.vista || v.tiendaId === tienda.vista);
   const admin = useSesion().usuario?.rol === "admin";
   const [filtro, setFiltro] = useState<Filtro>("todas");
   const [busqueda, setBusqueda] = useState("");
@@ -133,6 +137,7 @@ export default function RegistroVentasPage() {
           </div>
         </header>
 
+        <SelectorTienda todas />
         <div className="hidden grid-cols-3 gap-4 lg:grid">
           <StatCard label="Ventas de hoy" value={cop(sumaVentas(deHoy))} hint={ventasTxt(deHoy.length)} />
           <StatCard label="Ventas del mes" value={cop(sumaVentas(delMes))} hint={ventasTxt(delMes.length)} />
@@ -153,7 +158,15 @@ export default function RegistroVentasPage() {
         <div>
           <DataTable
             className="hidden overflow-x-auto lg:block"
-            columns={COLUMNAS}
+            columns={
+              tienda.varias && !tienda.vista
+                ? COLUMNAS.toSpliced(2, 0, {
+                    key: "tienda",
+                    label: "Tienda",
+                    render: (v) => tienda.nombre(v.tiendaId),
+                  })
+                : COLUMNAS
+            }
             rows={filtradas}
             rowKey="id"
             selectedKey={sel?.id}
@@ -164,7 +177,7 @@ export default function RegistroVentasPage() {
             filas={filtradas}
             tarjeta={(v) => ({
               titulo: v.cliente.nombre,
-              detalle: `${numeroVenta(v)} · ${fechaHora(v.creadoEn)}`,
+              detalle: `${numeroVenta(v)} · ${fechaHora(v.creadoEn)}${tienda.varias ? ` · ${tienda.nombre(v.tiendaId)}` : ""}`,
               lado: (
                 <>
                   <span className="data">{cop(v.total)}</span>
@@ -203,6 +216,7 @@ function Detalle(props: {
 }) {
   const v = props.venta;
   const c = v.cliente;
+  const { varias, nombre } = useTiendas();
   const [ocupado, setOcupado] = useState(false);
   const [fallo, setFallo] = useState("");
   const [factura, setFactura] = useState("");
@@ -242,6 +256,9 @@ function Detalle(props: {
               {l.imeis?.length ? (
                 <span className="footnote block text-ink-secondary">{textoSeriales(l.imeis)}</span>
               ) : null}
+              {l.tiendaId ? (
+                <span className="footnote block text-ink-secondary">Sale de {nombre(l.tiendaId)}</span>
+              ) : null}
               {l.garantia ? (
                 <span className="footnote block text-ink-secondary">{textoGarantia(l, v.creadoEn)}</span>
               ) : null}
@@ -269,6 +286,7 @@ function Detalle(props: {
         ) : null}
         <div>
           Registrada {fechaHora(v.creadoEn)} por {v.creadoPor}
+          {varias ? ` en ${nombre(v.tiendaId)}` : ""}
         </div>
         {[documentoCliente(c), c.correo, c.cel, c.dir].filter(Boolean).map((t) => (
           <div key={t}>{t}</div>

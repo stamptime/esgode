@@ -1,7 +1,7 @@
 "use client";
 
 import { enArbol, rutaDe } from "@/lib/categorias";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
 import { BuscarVariante, Chips, LlevaIdentifica, Seriales } from "@/components/inventario/piezas";
@@ -9,11 +9,13 @@ import { ElegirSoporte } from "@/components/ventas/PagoVenta";
 import { subirSoporte } from "@/lib/fotos";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
 import { cop } from "@/lib/formato";
-import { NOMBRE_IDENTIFICA, disponibles, nombreCompleto, verSerial } from "@/lib/inventario";
+import { NOMBRE_IDENTIFICA, disponibles, enTienda, nombreCompleto, verSerial } from "@/lib/inventario";
 import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { DondeHay, SelectorTienda, cuantosEn } from "@/components/Tiendas";
 import {
   DOCUMENTOS,
   IVA,
@@ -103,7 +105,9 @@ function Formulario({
   // El mismo id en cada reintento: si la respuesta se pierde, la venta no se duplica.
   const [id] = useState(() => crypto.randomUUID());
   const [d, setD] = useState<VentaNueva>(VACIA);
-  const { variantes, mapa, error: sinCatalogo } = useVariantes("venta");
+  const tienda = useTiendas();
+  const vende = tienda.actual;
+  const { variantes, mapa, error: sinCatalogo } = useVariantes("venta", vende);
   const [intentado, setIntentado] = useState(false);
   const [soporte, setSoporte] = useState<File | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -144,6 +148,8 @@ function Formulario({
     const nueva: LineaNueva = {
       productoId: v?.productoId ?? null,
       varianteId: v?.id ?? null,
+      // Si se leyó el IMEI de un equipo que está en otra tienda, sale de allá.
+      tiendaId: (serial && v?.stock.find((s) => s.seriales.includes(serial))?.tiendaId) || null,
       descripcion: nombre,
       detalle: "",
       // Un combo pide lo que lleven sus componentes.
@@ -175,7 +181,7 @@ function Formulario({
     setOcupado(true);
     setFallo("");
     try {
-      await pedir(crearVenta(id, d));
+      await pedir(crearVenta(id, d, vende));
       if (d.lineas.some((l) => !l.productoId)) refrescar();
       // La venta ya quedó: si la foto no sube, se agrega desde su pantalla.
       const subida = soporte
@@ -217,6 +223,7 @@ function Formulario({
         </>
       }
     >
+      <SelectorTienda label="Vende" />
       <section className="flex flex-col gap-3">
         <div className="es-caption-label">Productos</div>
         <datalist id="categorias-catalogo">
@@ -248,6 +255,8 @@ function Formulario({
             <Existencias
               linea={l}
               mapa={mapa}
+              vende={vende}
+              onTienda={(tiendaId) => linea(i, { tiendaId, imeis: [] })}
               error={intentado ? l.imeis.map((_, j) => errores[`imei${i}-${j}`]).find(Boolean) : undefined}
               onIdentifica={(identifica) => linea(i, { identifica, imeis: identifica ? l.imeis : [] })}
               onSeriales={(todos) => {
@@ -334,8 +343,10 @@ function Formulario({
           <>
             <BuscarVariante
               label="Agregar producto"
-              variantes={variantes ?? []}
+              // Se encuentran también los IMEI de las otras tiendas.
+              variantes={(variantes ?? []).map((v) => ({ ...v, seriales: v.stock.flatMap((s) => s.seriales) }))}
               mapa={mapa}
+              nota={(v) => <DondeHay v={v} mapa={mapa} menos={vende} />}
               onElegir={(v, serial) => agregar(nombreCompleto(v), v, serial)}
               error={error("lineas") ?? (sinCatalogo || undefined)}
               otra={(texto, limpiar) => (
@@ -578,13 +589,25 @@ function Formulario({
 function Existencias(props: {
   linea: LineaNueva;
   mapa: Map<string, Variante>;
+  /** La tienda que vende; el producto puede salir de otra. */
+  vende: string;
+  onTienda: (id: string | null) => void;
   error?: string;
   onIdentifica: (v: Identifica) => void;
   onSeriales: (seriales: string[]) => void;
 }) {
-  const { linea: l, mapa } = props;
+  const { linea: l, vende } = props;
+  const t = useTiendas();
+  const sale = l.tiendaId ?? vende;
+  const mapa = useMemo(() => new Map([...props.mapa].map(([k, x]) => [k, enTienda(x, sale)])), [props.mapa, sale]);
   const v = l.varianteId ? mapa.get(l.varianteId) : undefined;
   if (v?.tipo === "servicio") return null;
+  const tiendas = v
+    ? t.activas
+        .map((x) => ({ ...x, n: cuantosEn(v, mapa, x.id) }))
+        .filter((x) => x.id === vende || x.id === sale || x.n > 0)
+        .sort((a, b) => Number(b.id === vende) - Number(a.id === vende))
+    : [];
   const hay = v ? disponibles(v, mapa) : null;
   // En un combo, los equipos con IMEI son los de sus componentes.
   const partes = v?.tipo === "combo" ? v.componentes.map((c) => mapa.get(c.varianteId)) : [v];
@@ -602,6 +625,22 @@ function Existencias(props: {
   );
   return (
     <>
+      {tiendas.length > 1 ? (
+        <div className="flex flex-col gap-2">
+          <div className="callout">¿De qué tienda sale?</div>
+          <Chips
+            label="Tienda de donde sale"
+            opciones={tiendas.map((x) => ({ value: x.id, label: `${x.nombre} (${x.n})` }))}
+            valor={sale}
+            onElegir={(id) => id !== sale && props.onTienda(id === vende ? null : id)}
+          />
+          {sale === vende ? null : (
+            <div className="callout text-ink-secondary" role="status">
+              Se descuenta de {t.nombre(sale)}, que verá el traslado por enviar. La venta es de {t.nombre(vende)}.
+            </div>
+          )}
+        </div>
+      ) : null}
       {v ? null : <LlevaIdentifica valor={lleva} onChange={props.onIdentifica} />}
       {seriales.length ? (
         <div className="flex flex-col gap-2">

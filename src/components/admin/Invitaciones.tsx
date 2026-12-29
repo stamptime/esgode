@@ -7,11 +7,16 @@ import { pedir } from "@/lib/useContrato";
 import { PERMISOS, ROL, ROLES } from "@/lib/roles";
 import { MINUTOS_INVITACION } from "@/lib/usuarios";
 import { anularInvitacion, crearInvitacion, listarInvitaciones } from "@/server/invitaciones";
+import { useTiendas } from "@/lib/useTiendas";
+import { Chips } from "@/components/inventario/piezas";
 import type { Invitacion, Rol } from "@/lib/types";
 
 /** Genera links de registro de un solo uso y muestra los que siguen sin usar. */
 export function Invitaciones() {
   const [rol, setRol] = useState<Rol>("asesor");
+  const { activas, varias, propia, nombre } = useTiendas();
+  const [elegida, setElegida] = useState("");
+  const tienda = elegida || propia;
   const [link, setLink] = useState<{ url: string; rol: Rol } | null>(null);
   const [pendientes, setPendientes] = useState<Invitacion[]>([]);
   const [copiado, setCopiado] = useState(false);
@@ -39,7 +44,7 @@ export function Invitaciones() {
 
   const generar = () =>
     hacer(async () => {
-      const { token } = await pedir(crearInvitacion(rol));
+      const { token } = await pedir(crearInvitacion(rol, tienda));
       // Tras el «#» no viaja al servidor ni queda en sus registros.
       setLink({ url: `${window.location.origin}/registro#${token}`, rol });
       setCopiado(false);
@@ -80,6 +85,17 @@ export function Invitaciones() {
       <div className="callout text-ink-secondary">
         {ROL[rol]}: {PERMISOS[rol]}.
       </div>
+      {varias ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="callout text-ink-secondary">Tienda</span>
+          <Chips
+            label="Tienda del link"
+            opciones={activas.map((t) => ({ value: t.id, label: t.nombre }))}
+            valor={tienda}
+            onElegir={setElegida}
+          />
+        </div>
+      ) : null}
       {rol === "admin" ? (
         <div className="callout text-danger-text">
           Quien reciba este link podrá ver y cambiar todo, incluidos los usuarios.
@@ -126,6 +142,7 @@ export function Invitaciones() {
             <div key={i.id} className="fila items-center">
               <span className="min-w-0">
                 {ROL[i.rol]}
+                {varias ? ` · ${nombre(i.tiendaId)}` : ""}
                 <span className="footnote block text-ink-secondary">
                   Vence {fechaHora(i.venceEn)} · generado por {i.creadoPor}
                 </span>

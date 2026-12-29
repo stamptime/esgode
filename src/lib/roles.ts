@@ -15,9 +15,9 @@ export const ROL: Record<Rol, string> = {
 export const PERMISOS: Record<Rol, string> = {
   asesor: "registra ventas y ve solo las suyas",
   ejecutivo: "como el asesor, y además usa la calculadora",
-  coordinador: "dashboard, inventario, ventas y pagos de todo el equipo, y consulta de clientes",
-  staff: "calculadora, contratos, inventario y ventas del equipo",
-  admin: "todo, incluidos tasas, catálogo y usuarios",
+  coordinador: "dashboard, inventario, ventas y pagos de todas las tiendas, y consulta de clientes",
+  staff: "calculadora, contratos, y el inventario y las ventas de su tienda",
+  admin: "todo, incluidos tasas, catálogo, tiendas y usuarios",
 };
 
 export const ADMIN: Rol[] = ["admin"];

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { DondeHay } from "@/components/Tiendas";
+import { useTiendas } from "@/lib/useTiendas";
 import { useState } from "react";
 import { igual } from "@/components/admin/Catalogo";
 import { Stock, soloNumero, textoStock, unidades } from "@/components/inventario/piezas";
@@ -26,6 +28,7 @@ export function PanelProducto(props: {
 }) {
   const { producto: p, admin, ocupado } = props;
   const total = props.variantes.reduce((n, v) => n + v.existencias, 0);
+  const { vista } = useTiendas();
   const [editando, setEditando] = useState(false);
   return (
     <div className="flex w-full flex-none flex-col gap-4 overflow-y-auto p-4 lg:w-[320px]" data-columna>
@@ -57,6 +60,7 @@ export function PanelProducto(props: {
                   {v.tipo === "producto" ? unidades(v.existencias) : textoStock(v, props.mapa)}
                   {v.precio !== p.precio ? ` · ${verPrecio(v.precio)}` : ""}
                 </span>
+                <DondeHay v={v} mapa={props.mapa} menos={vista} />
               </span>
               <Stock v={v} />
             </li>

@@ -3,6 +3,7 @@
 import { cotizaEn } from "@/lib/categorias";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useTiendas } from "@/lib/useTiendas";
 import { AdminBarraMovil } from "@/components/AdminBarraMovil";
 import { AdminSidebar } from "@/components/AdminSidebar";
 import { BotonInstalar } from "@/components/Instalar";
@@ -42,6 +43,7 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
   const [inicialSel, setInicialSel] = useState(-1);
   const [plazoSel, setPlazoSel] = useState(12);
   const [menu, setMenu] = useState(false);
+  const { varias } = useTiendas();
   const [aviso, setAviso] = useState("");
 
   // Cada selección cae a la primera opción válida si la tasa elegida deja de existir.
@@ -144,6 +146,11 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
               {INVENTARIO.includes(usuario.rol) ? (
                 <Link href="/inventario" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
                   Inventario
+                </Link>
+              ) : null}
+              {varias ? (
+                <Link href="/traslados" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
+                  Traslados
                 </Link>
               ) : null}
               <Button variant="secondary" onClick={cerrarSesion}>

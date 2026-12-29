@@ -122,6 +122,13 @@ export function leerCodigo<V extends Buscable>(lista: V[], leido: string): { var
 
 /* ---------- Existencias ---------- */
 
+/** La variante con lo que hay en una sola tienda; sin tienda, con el total. */
+export function enTienda(v: Variante, tiendaId: string): Variante {
+  if (!tiendaId) return v;
+  const t = v.stock.find((s) => s.tiendaId === tiendaId);
+  return { ...v, existencias: t?.cantidad ?? 0, seriales: t?.seriales ?? [] };
+}
+
 /** Cuántos se pueden vender; null si no aplica (servicios). Un combo alcanza hasta donde llegue el componente más escaso. */
 export function disponibles(v: Variante, todas: Map<string, Variante>): number | null {
   if (v.tipo === "servicio") return null;
@@ -206,22 +213,25 @@ export const MAX_ATRIBUTOS = 8;
 export const cumpleAtributos = (v: Pick<Variante, "atributos">, elegidos: Record<string, string[]>) =>
   Object.entries(elegidos).every(([nombre, l]) => !l.length || l.includes(sinTildes(v.atributos[nombre] ?? "")));
 
-/** Lo que una venta saca del inventario, sumado por variante. */
+/** Lo que una venta saca del inventario, sumado por variante y tienda. Lo que no dice de dónde sale es de la que vende. */
 export function salidasDeVenta(
-  lineas: Pick<LineaVenta, "varianteId" | "cantidad">[],
+  lineas: Pick<LineaVenta, "varianteId" | "cantidad" | "tiendaId">[],
   variantes: Map<string, Pick<Variante, "id" | "tipo" | "componentes">>,
-): { varianteId: string; cantidad: number }[] {
-  const salidas = new Map<string, number>();
-  const sacar = (id: string, n: number) => salidas.set(id, (salidas.get(id) ?? 0) + n);
+  tiendaId: string,
+): { varianteId: string; tiendaId: string; cantidad: number }[] {
+  const salidas = new Map<string, { varianteId: string; tiendaId: string; cantidad: number }>();
+  const sacar = (varianteId: string, de: string, n: number) => {
+    const clave = `${varianteId} ${de}`;
+    salidas.set(clave, { varianteId, tiendaId: de, cantidad: (salidas.get(clave)?.cantidad ?? 0) + n });
+  };
   for (const l of lineas) {
     const v = l.varianteId ? variantes.get(l.varianteId) : undefined;
-    if (v?.tipo === "producto") sacar(v.id, l.cantidad);
-    if (v?.tipo === "combo") v.componentes.forEach((c) => sacar(c.varianteId, c.cantidad * l.cantidad));
+    const de = l.tiendaId ?? tiendaId;
+    if (v?.tipo === "producto") sacar(v.id, de, l.cantidad);
+    if (v?.tipo === "combo") v.componentes.forEach((c) => sacar(c.varianteId, de, c.cantidad * l.cantidad));
   }
   // Siempre en el mismo orden: dos ventas a la vez no se bloquean entre sí.
-  return [...salidas]
-    .map(([varianteId, cantidad]) => ({ varianteId, cantidad }))
-    .sort((a, b) => (a.varianteId < b.varianteId ? -1 : 1));
+  return [...salidas].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, s]) => s);
 }
 
 /** Diferencia entre lo contado y lo que decía el sistema en ese momento. */

@@ -34,6 +34,8 @@ import { INVENTARIO } from "@/lib/roles";
 import { descontinuarProducto, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { DondeHay, SelectorTienda } from "@/components/Tiendas";
 import {
   agregarImei,
   agregarVariantes,
@@ -54,6 +56,7 @@ const TIPO_MOVIMIENTO: Record<Movimiento["tipo"], string> = {
   anulacion: "Venta anulada",
   baja: "Baja",
   conteo: "Ajuste por conteo",
+  traslado: "Traslado",
 };
 type Accion = { tipo: "entrada" | "baja" | "editar"; id: string } | { tipo: "variante" } | null;
 
@@ -64,18 +67,23 @@ export default function ProductoInventarioPage() {
 }
 
 function Producto({ id, admin }: { id: string; admin: boolean }) {
-  const { variantes, mapa, error, recargar } = useVariantes("inventario");
+  const { actual: tienda, varias, nombre: nombreTienda } = useTiendas();
+  const { variantes, mapa, error, recargar } = useVariantes("inventario", tienda);
   const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
   const [accion, setAccion] = useState<Accion>(null);
   const [fallo, setFallo] = useState("");
 
-  const leerMovimientos = async () => setMovimientos((await pedir(movimientosDe(id))).movimientos);
+  const leerMovimientos = async () => setMovimientos((await pedir(movimientosDe(id, tienda))).movimientos);
   useEffect(() => {
-    pedir(movimientosDe(id)).then(
-      (r) => setMovimientos(r.movimientos),
-      (e: Error) => setFallo(e.message),
+    let vigente = true;
+    pedir(movimientosDe(id, tienda)).then(
+      (r) => vigente && setMovimientos(r.movimientos),
+      (e: Error) => vigente && setFallo(e.message),
     );
-  }, [id]);
+    return () => {
+      vigente = false;
+    };
+  }, [id, tienda]);
 
   if (!variantes) return error ? <Aviso titulo="No se pudo abrir el producto" texto={error} /> : null;
   const lista = variantes.filter((v) => v.productoId === id);
@@ -107,6 +115,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
       subtitulo={p.garantia ? `Garantía: ${p.garantia} meses` : undefined}
     >
       <Fallo texto={fallo} />
+      {esProducto ? <SelectorTienda /> : null}
       {p.descontinuado ? (
         <div className="es-card callout px-4 py-3" role="status">
           <strong>Descontinuado.</strong> No se le suma mercancía
@@ -115,14 +124,15 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
       ) : null}
       {esProducto && lista.length > 1 ? (
         <div className="callout text-ink-secondary">
-          {lista.length} variantes · {unidades(lista.reduce((n, v) => n + v.existencias, 0))} en total
+          {lista.length} variantes · {unidades(lista.reduce((n, v) => n + v.existencias, 0))}{" "}
+          {varias ? `en ${nombreTienda(tienda)}` : "en total"}
         </div>
       ) : null}
       {lista.map((v) => {
         const abierta = accion && "id" in accion && accion.id === v.id ? accion.tipo : null;
         const abrir = (tipo: "entrada" | "baja" | "editar") => setAccion(abierta === tipo ? null : { tipo, id: v.id });
         return (
-          <section key={v.id} aria-label={nombreCompleto(v)} className="es-card flex flex-col gap-3 p-4">
+          <section key={`${v.id}-${tienda}`} aria-label={nombreCompleto(v)} className="es-card flex flex-col gap-3 p-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex flex-col gap-0.5">
                 <span className="headline">{v.variante || (esProducto ? "Existencias" : v.producto)}</span>
@@ -138,6 +148,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
               <span className="title-3">{esProducto ? v.existencias : textoStock(v, mapa)}</span>
               <span className="data">{verPrecio(v.precio)}</span>
             </div>
+            <DondeHay v={v} mapa={mapa} menos={tienda} />
             {admin && v.costo != null ? (
               <div className="callout text-ink-secondary">Costo promedio: {cop(v.costo)}</div>
             ) : null}
@@ -173,6 +184,11 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
                   <Button variant="secondary" size="sm" onClick={() => abrir("baja")}>
                     Dar de baja
                   </Button>
+                  {varias && v.existencias > 0 ? (
+                    <Link href="/traslados/nuevo" className="es-btn es-btn--secondary es-btn--sm">
+                      Trasladar
+                    </Link>
+                  ) : null}
                 </>
               ) : null}
               <Button variant="secondary" size="sm" onClick={() => abrir("editar")}>
@@ -222,7 +238,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
 
       {esProducto ? (
         <section className="flex flex-col gap-2">
-          <h2 className="es-caption-label m-0">Movimientos</h2>
+          <h2 className="es-caption-label m-0">Movimientos{varias ? ` en ${nombreTienda(tienda)}` : ""}</h2>
           {movimientos.length ? null : <div className="callout text-ink-secondary">Aún no hay movimientos.</div>}
           <ul className="m-0 flex list-none flex-col p-0">
             {movimientos.map((m) => {
@@ -365,6 +381,7 @@ function CampoCosto(props: { valor: number; onChange: (n: number) => void }) {
 }
 
 function Entrada({ v, hacer }: { v: Variante; hacer: Hacer }) {
+  const { actual: tienda } = useTiendas();
   const [id] = useState(() => crypto.randomUUID());
   const [cantidad, setCantidad] = useState(1);
   const [seriales, setSeriales] = useState<string[]>([]);
@@ -380,13 +397,16 @@ function Entrada({ v, hacer }: { v: Variante; hacer: Hacer }) {
       <Guardar
         texto="Sumar al inventario"
         hacer={hacer}
-        tarea={() => pedir(registrarEntrada(id, [{ varianteId: v.id, cantidad, seriales, costo: costo || null }], ""))}
+        tarea={() =>
+          pedir(registrarEntrada(id, [{ varianteId: v.id, cantidad, seriales, costo: costo || null }], "", tienda))
+        }
       />
     </div>
   );
 }
 
 function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
+  const { actual: tienda } = useTiendas();
   const [id] = useState(() => crypto.randomUUID());
   const [cantidad, setCantidad] = useState(1);
   const [seriales, setSeriales] = useState<string[]>([]);
@@ -417,7 +437,14 @@ function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
         texto="Dar de baja"
         hacer={hacer}
         tarea={() =>
-          pedir(darDeBaja(id, v.id, { cantidad: v.seriales.length ? seriales.length : cantidad, seriales, motivo }))
+          pedir(
+            darDeBaja(id, v.id, {
+              cantidad: v.seriales.length ? seriales.length : cantidad,
+              seriales,
+              motivo,
+              tiendaId: tienda,
+            }),
+          )
         }
       />
     </div>
@@ -426,6 +453,7 @@ function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
 
 function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admin: boolean; hacer: Hacer }) {
   const { v, admin, hacer } = props;
+  const { actual: tienda } = useTiendas();
   const [codigo, setCodigo] = useState(v.codigo);
   const [minimo, setMinimo] = useState(v.minimo);
   const [precio, setPrecio] = useState(v.precio);
@@ -507,7 +535,7 @@ function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admi
               unidades:
                 cuantas === undefined || cuantas === v.existencias
                   ? undefined
-                  : { antes: v.existencias, ahora: cuantas },
+                  : { antes: v.existencias, ahora: cuantas, tiendaId: tienda },
             }),
           );
         }}
@@ -519,6 +547,7 @@ function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admi
 /** Suma variantes eligiendo los valores que ya se usan, como al crear el producto. */
 function NuevasVariantes({ lista, todas, hacer }: { lista: Variante[]; todas: Variante[]; hacer: Hacer }) {
   const [p] = lista;
+  const { actual: tienda } = useTiendas();
   const { productos } = useStore();
   const conNombre = lista.filter((v) => v.variante);
   const armado = useArmado(todas, tiposDe(lista), p.minimo);
@@ -586,7 +615,7 @@ function NuevasVariantes({ lista, todas, hacer }: { lista: Variante[]; todas: Va
           if (armado.exceso) throw new Error(armado.exceso);
           if (!nuevas.length) throw new Error("Elige qué cambia en la variante nueva, por ejemplo el color.");
           if (Object.keys(errores).length) throw new Error("Revisa los campos marcados.");
-          await pedir(agregarVariantes(p.productoId, datos));
+          await pedir(agregarVariantes(p.productoId, datos, tienda));
         }}
       />
     </div>

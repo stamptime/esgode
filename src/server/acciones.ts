@@ -10,6 +10,7 @@ import type {
   Rol,
   Tasa,
   TasaEditable,
+  Tienda,
   Usuario,
   UsuarioEditable,
 } from "@/lib/types";
@@ -31,7 +32,7 @@ const SIN_SESION: Resultado = { ok: false, error: "Tu sesión terminó. Vuelve a
 
 /** Cada rol recibe solo lo suyo: las cuentas, solo admin; sin calculadora, solo el catálogo. */
 async function leerDatos(rol: Rol): Promise<Datos> {
-  const [categorias, marcas, financieras, productos, tasas, usuarios, ajustes] = await sql.transaction(
+  const [categorias, marcas, financieras, productos, tasas, usuarios, ajustes, tiendas] = await sql.transaction(
     [
       categoriasSql(),
       marcasSql(),
@@ -41,14 +42,16 @@ async function leerDatos(rol: Rol): Promise<Datos> {
             tipo, tasa::float8 as tasa, plazos, inicial_min as "inicialMin", activa,
             actualizado_en as "actualizadoEn", actualizado_por as "actualizadoPor"
           from tasas order by orden`,
-      sql`select id, usuario, nombre, rol, activo, cedula, correo, direccion,
+      sql`select id, usuario, nombre, rol, activo, tienda_id as "tiendaId", cedula, correo, direccion,
             coalesce(nacimiento::text, '') as nacimiento from usuarios order by lower(nombre)`,
       sql`select tasa_contratos::float8 as tasa, usura::float8 as usura from ajustes where id = 1`,
+      sql`select id, nombre, direccion, telefono, activa from tiendas order by creado_en`,
     ],
     { readOnly: true },
   );
   const credito = CALCULADORA.includes(rol);
   return {
+    tiendas,
     categorias,
     marcas,
     financieras: credito ? financieras : [],
@@ -73,13 +76,13 @@ export async function entrar(
 ): Promise<{ usuario: Usuario; datos: Datos } | null> {
   const nombre = limpiarUsuario(usuario);
   const filas = await sql`
-    select id, usuario, nombre, rol, activo, clave_hash from usuarios where usuario = ${nombre} and activo`;
+    select id, usuario, nombre, rol, activo, tienda_id, clave_hash from usuarios where usuario = ${nombre} and activo`;
   const fila = filas[0];
   if (!fila || !claveCoincide(String(clave), fila.clave_hash)) return null;
   await abrirSesion(fila.id, recordar === true);
   const { id, nombre: completo, rol, activo } = fila;
   return {
-    usuario: { id, usuario: nombre, nombre: completo, rol, activo },
+    usuario: { id, usuario: nombre, nombre: completo, rol, activo, tiendaId: fila.tienda_id },
     datos: await leerDatos(rol),
   };
 }
@@ -400,6 +403,57 @@ export async function eliminarTasa(id: string) {
   });
 }
 
+/* ---------- Tiendas ---------- */
+
+/** Crea una tienda, o cambia la de `id`. */
+export async function guardarTienda(id: string | null, datos: Omit<Tienda, "id">) {
+  return comoAdmin(async () => {
+    const nombre = nombreValido(datos?.nombre);
+    const corto = (v: unknown, max: number) =>
+      String(v ?? "")
+        .trim()
+        .slice(0, max);
+    const [direccion, telefono, activa] = [
+      corto(datos?.direccion, 160),
+      corto(datos?.telefono, 40),
+      datos?.activa === true,
+    ];
+    const repetida =
+      await sql`select 1 from tiendas where lower(nombre) = lower(${nombre}) and id is distinct from ${id}::text`;
+    if (repetida.length) throw new Invalido("Ya hay una tienda con ese nombre; escribe otro.");
+    if (!id) {
+      const nueva = randomUUID();
+      await sql`insert into tiendas (id, nombre, direccion, telefono, activa) values (${nueva}, ${nombre}, ${direccion}, ${telefono}, ${activa})`;
+      return nueva;
+    }
+    if (!activa) {
+      // Cerrarla no puede dejar productos, personas ni traslados sin tienda.
+      const [f] = await sql`select
+        exists (select 1 from existencias where tienda_id = ${id} and cantidad <> 0) as productos,
+        exists (select 1 from usuarios where tienda_id = ${id} and activo) as personas,
+        exists (select 1 from traslados where ${id} in (origen_id, destino_id) and estado in ('pendiente', 'enviado')) as traslados,
+        exists (select 1 from tiendas where activa and id <> ${id}) as otra`;
+      if (!f.otra) throw new Invalido("Es la única tienda activa: crea otra antes de cerrarla.");
+      if (f.productos) throw new Invalido("Todavía tiene productos: trasládalos a otra tienda antes de cerrarla.");
+      if (f.traslados) throw new Invalido("Tiene traslados sin terminar. Recíbelos o cancélalos primero.");
+      if (f.personas) throw new Invalido("Tiene personas asignadas: cámbialas de tienda en Usuarios y roles.");
+    }
+    await sql`update tiendas set nombre = ${nombre}, direccion = ${direccion}, telefono = ${telefono}, activa = ${activa} where id = ${id}`;
+  });
+}
+
+/** Solo una tienda sin historia se puede eliminar; las demás se cierran. */
+export async function eliminarTienda(id: string) {
+  return comoAdmin(async () => {
+    try {
+      await sql`delete from tiendas where id = ${String(id)}`;
+    } catch (e) {
+      if (!["23001", "23503"].includes((e as { code?: string }).code ?? "")) throw e;
+      throw new Invalido("Ya tiene personas, ventas o movimientos. En vez de eliminarla, desactívala.");
+    }
+  });
+}
+
 /* ---------- Usuarios y roles ---------- */
 
 export async function crearUsuario(datos: UsuarioEditable) {
@@ -410,8 +464,8 @@ export async function crearUsuario(datos: UsuarioEditable) {
     const u = usuarioValido({ ...datos, usuario: cedula }, true);
     const id = randomUUID();
     await sql`
-      insert into usuarios (id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)
-      values (${id}, ${u.usuario}, ${u.nombre}, ${u.rol}, ${u.activo}, ${hashClave(u.clave)},
+      insert into usuarios (id, tienda_id, usuario, nombre, rol, activo, clave_hash, cedula, correo, direccion, nacimiento)
+      values (${id}, ${u.tiendaId}, ${u.usuario}, ${u.nombre}, ${u.rol}, ${u.activo}, ${hashClave(u.clave)},
         ${u.cedula}, ${u.correo}, ${u.direccion}, ${u.nacimiento || null}::date)`;
     return id;
   });
@@ -426,7 +480,7 @@ export async function actualizarUsuario(id: string, datos: UsuarioEditable) {
         "No puedes quitarte el rol de administrador ni desactivar tu cuenta; pídeselo a otro administrador.",
       );
     await sql`
-      update usuarios set usuario = ${u.usuario}, nombre = ${u.nombre}, rol = ${u.rol}, activo = ${u.activo},
+      update usuarios set usuario = ${u.usuario}, nombre = ${u.nombre}, rol = ${u.rol}, activo = ${u.activo}, tienda_id = ${u.tiendaId},
         cedula = ${u.cedula}, correo = ${u.correo}, direccion = ${u.direccion}, nacimiento = ${u.nacimiento || null}::date,
         clave_hash = coalesce(${u.clave ? hashClave(u.clave) : null}, clave_hash)
       where id = ${id}`;

@@ -42,6 +42,8 @@ import {
 } from "@/lib/store";
 import type { Categoria, Marca, Producto, Usuario, Variante } from "@/lib/types";
 import { useVariantes } from "@/lib/useInventario";
+import { useTiendas } from "@/lib/useTiendas";
+import { AvisoTraslados, SelectorTienda } from "@/components/Tiendas";
 
 // Todo el inventario en un explorador: las categorías son carpetas y adentro van otras categorías, marcas
 // y productos. Una marca, dentro de una categoría, se abre como carpeta con sus productos de ahí.
@@ -80,7 +82,8 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
   const admin = usuario.rol === "admin"; // solo administración reorganiza
   const router = useRouter();
   const { categorias, marcas, tasas, productos } = useStore();
-  const { variantes, mapa, error, recargar } = useVariantes("inventario");
+  const tienda = useTiendas();
+  const { variantes, mapa, error, recargar } = useVariantes("inventario", tienda.vista);
   const [abierta, setAbierta] = useState("");
   const [marcaId, setMarcaId] = useState("");
   const [productoId, setProductoId] = useState("");
@@ -717,7 +720,12 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
             </div>
           </div>
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          {tienda.varias ? (
+            <Link href="/traslados" className="es-btn es-btn--secondary es-btn--md flex-1">
+              Traslados
+            </Link>
+          ) : null}
           <Link href="/inventario/contar" className="es-btn es-btn--secondary es-btn--md flex-1">
             Hacer conteo
           </Link>
@@ -727,7 +735,9 @@ function Explorador({ usuario, conMenu }: { usuario: Usuario; conMenu: boolean }
         </div>
       </header>
       <Fallo texto={error} />
-      {admin ? <Costos /> : null}
+      <AvisoTraslados />
+      <SelectorTienda todas />
+      {admin ? <Costos key={tienda.vista} tiendaId={tienda.vista} /> : null}
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
         <TextField
           className="max-w-none xl:w-[360px] xl:flex-none"

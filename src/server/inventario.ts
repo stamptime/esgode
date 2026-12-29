@@ -7,6 +7,7 @@ import {
   MAX_CANTIDAD,
   MAX_VARIANTES,
   diferenciaConteo,
+  enTienda,
   errorSerial,
   errorSeriales,
   erroresProducto,
@@ -39,6 +40,7 @@ import { resolverCatalogo, type Catalogo } from "@/lib/ventas";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 import { entradaSql, leerVariantes } from "./existencias";
+import { supervisa, tiendaPara } from "./tiendas";
 
 // Acciones del inventario. Las existencias solo cambian con un movimiento, en la
 // misma transacción. Los costos se pueden registrar, pero solo los lee administración.
@@ -68,8 +70,13 @@ async function guardando<T>(tarea: () => Promise<T>): Promise<T> {
 async function exigirNuevos(seriales: string[]) {
   if (!seriales.length) return;
   const filas =
-    await sql`select serial from unidades where estado = 'disponible' and string_to_array(serial, '/') && ${seriales.flatMap(partesSerial)}::text[] limit 1`;
-  if (filas[0]) throw new Invalido(`${verSerial(filas[0].serial)} ya está en el inventario.`);
+    await sql`select serial, estado from unidades where estado in ('disponible', 'traslado') and string_to_array(serial, '/') && ${seriales.flatMap(partesSerial)}::text[] limit 1`;
+  if (filas[0])
+    throw new Invalido(
+      filas[0].estado === "traslado"
+        ? `${verSerial(filas[0].serial)} va en un traslado: márcalo como recibido en Traslados.`
+        : `${verSerial(filas[0].serial)} ya está en el inventario.`,
+    );
 }
 
 /* ---------- Consulta ---------- */
@@ -87,16 +94,19 @@ export async function listarInventario(): Promise<
   return conSesion(INVENTARIO, async (u) => ({ variantes: await leerVariantes(u.rol === "admin") }));
 }
 
+/** Los movimientos de un producto en una tienda. */
 export async function movimientosDe(
   productoId: string,
+  tiendaId: string,
 ): Promise<{ ok: true; movimientos: Movimiento[] } | { ok: false; error: string; sinSesion?: boolean }> {
   return conSesion(INVENTARIO, async (u) => {
+    const tienda = await tiendaPara(u, tiendaId);
     const filas = await sql`
       select m.id, m.variante_id as "varianteId", m.tipo, m.cantidad, m.motivo, m.venta_id as "ventaId",
         m.creado_por as "creadoPor", m.creado_en as "creadoEn", m.costo::float8 as costo,
         sum(m.cantidad) over (partition by m.variante_id order by m.orden)::int as saldo
       from movimientos m join variantes v on v.id = m.variante_id
-      where v.producto_id = ${String(productoId)} order by m.orden desc limit 100`;
+      where v.producto_id = ${String(productoId)} and m.tienda_id = ${tienda} order by m.orden desc limit 100`;
     return {
       movimientos: filas.map(({ costo, ...f }) => ({
         ...f,
@@ -114,23 +124,28 @@ export interface ResumenCostos {
   ventasSinCosto: number; // ventas del mes que no se pudieron calcular
 }
 /** Valor del inventario y ganancia del mes. Precios y costos incluyen IVA; la ganancia lo descuenta de ambos. */
-export async function resumenCostos(): Promise<
-  { ok: true; resumen: ResumenCostos } | { ok: false; error: string; sinSesion?: boolean }
-> {
+export async function resumenCostos(
+  tiendaId: string,
+): Promise<{ ok: true; resumen: ResumenCostos } | { ok: false; error: string; sinSesion?: boolean }> {
   return conSesion(ADMIN, async () => {
+    const tienda = tiendaId || null; // sin tienda, todas
     const [inventario, mes] = await sql.transaction(
       [
-        sql`select coalesce(sum(case when v.existencias > 0 then
-              case when p.identifica <> '' then coalesce((select sum(coalesce(u.costo, v.costo, 0)) from unidades u
-                where u.variante_id = v.id and u.estado = 'disponible'), 0)
-              else v.existencias * coalesce(v.costo, 0) end end), 0)::float8 as valor,
-            coalesce(sum(case when v.existencias > 0 and v.costo is null then v.existencias end), 0)::int as "sinCosto"
-          from variantes v join productos p on p.id = v.producto_id where p.tipo = 'producto'`,
+        // Lo que va en camino entre tiendas cuenta solo en el total.
+        sql`select (coalesce(sum(case when p.identifica <> '' then coalesce((select sum(coalesce(u.costo, v.costo, 0)) from unidades u
+                where u.variante_id = v.id and u.tienda_id = e.tienda_id and u.estado = 'disponible'), 0)
+              else e.cantidad * coalesce(v.costo, 0) end), 0)
+            + coalesce((select sum(-m.cantidad * m.costo) from movimientos m
+                join traslados t on m.operacion = 'traslado:' || t.id || ':salida'
+                where t.estado = 'enviado' and ${tienda}::text is null), 0))::float8 as valor,
+            coalesce(sum(case when v.costo is null then e.cantidad end), 0)::int as "sinCosto"
+          from existencias e join variantes v on v.id = e.variante_id join productos p on p.id = v.producto_id
+          where p.tipo = 'producto' and e.cantidad > 0 and (${tienda}::text is null or e.tienda_id = ${tienda})`,
         sql`with s as (
             select v.total, v.iva, coalesce(sum(-m.cantidad * m.costo), 0) as costo,
               coalesce(bool_or(m.id is not null and m.costo is null), false) as falta
             from ventas v left join movimientos m on m.venta_id = v.id and m.tipo = 'venta'
-            where not v.anulada and date_trunc('month', v.creado_en at time zone 'America/Bogota')
+            where not v.anulada and (${tienda}::text is null or v.tienda_id = ${tienda}) and date_trunc('month', v.creado_en at time zone 'America/Bogota')
               = date_trunc('month', now() at time zone 'America/Bogota')
             group by v.id)
           select coalesce(sum((total - costo) / (1 + iva / 100)) filter (where not falta), 0)::float8 as ganancia,
@@ -144,7 +159,7 @@ export async function resumenCostos(): Promise<
 
 /* ---------- Productos ---------- */
 
-function varianteSql(productoId: string, v: VarianteNueva, operacion: string, u: Usuario) {
+function varianteSql(productoId: string, v: VarianteNueva, operacion: string, tienda: string, u: Usuario) {
   const id = randomUUID();
   return [
     sql`insert into variantes (id, producto_id, nombre, atributos, codigo, precio, minimo, costo)
@@ -155,6 +170,7 @@ function varianteSql(productoId: string, v: VarianteNueva, operacion: string, u:
           { varianteId: id, cantidad: v.cantidad, seriales: v.seriales, costo: v.costo },
           "Inventario inicial",
           operacion,
+          tienda,
           u,
         )
       : []),
@@ -162,12 +178,13 @@ function varianteSql(productoId: string, v: VarianteNueva, operacion: string, u:
 }
 
 /** Crea el producto con sus variantes y existencias iniciales; la categoría y la marca se crean si no están. */
-export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
+export async function crearProductoInventario(datos: ProductoNuevo, tiendaId: string): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const p = limpiarProducto(datos);
       const [error] = Object.values(erroresProducto(p));
       if (error) throw new Invalido(error);
+      const tienda = await tiendaPara(u, tiendaId);
       await exigirNuevos(p.variantes.flatMap((v) => v.seriales));
       const [categorias, marcas, productos] = await sql.transaction([categoriasSql(), marcasSql(), productosSql()], {
         readOnly: true,
@@ -205,7 +222,7 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
           values (${nuevo.id}, ${nuevo.categoriaIds[0]}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.identifica})`,
         otrasCategoriasSql(nuevo.id, p.tambienEn ?? []),
         cubrirMarcasSql(),
-        ...p.variantes.flatMap((v) => varianteSql(nuevo.id, v, operacion, u)),
+        ...p.variantes.flatMap((v) => varianteSql(nuevo.id, v, operacion, tienda, u)),
         ...p.componentes.map(
           (c) =>
             sql`insert into combo_items (producto_id, variante_id, cantidad) values (${nuevo.id}, ${c.varianteId}, ${c.cantidad})`,
@@ -216,7 +233,7 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
   );
 }
 
-export async function agregarVariantes(productoId: string, datos: VarianteNueva[]): Hecho {
+export async function agregarVariantes(productoId: string, datos: VarianteNueva[], tiendaId: string): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const [p] =
@@ -235,7 +252,8 @@ export async function agregarVariantes(productoId: string, datos: VarianteNueva[
       if (repetida) throw new Invalido(`«${nombreVariante(repetida.atributos)}» ya existe en este producto.`);
       await exigirNuevos(nuevas.flatMap((v) => v.seriales));
       const operacion = `variante:${randomUUID()}`;
-      await sql.transaction(nuevas.flatMap((v) => varianteSql(p.id, v, operacion, u)));
+      const tienda = await tiendaPara(u, tiendaId);
+      await sql.transaction(nuevas.flatMap((v) => varianteSql(p.id, v, operacion, tienda, u)));
       return { id: String(p.id) };
     }),
   );
@@ -254,7 +272,7 @@ export async function editarVariante(
     precio: number;
     activa: boolean;
     costo?: number;
-    unidades?: { antes: number; ahora: number };
+    unidades?: { antes: number; ahora: number; tiendaId: string };
   },
 ): Hecho {
   return conSesion(INVENTARIO, (u) =>
@@ -283,13 +301,16 @@ export async function editarVariante(
       const costo = admin && datos?.costo != null ? limpiarCosto(datos.costo) : undefined;
       const corrige = v.tipo === "producto" && !v.identifica && datos?.unidades;
       const ahora = corrige ? Math.round(Number(corrige.ahora)) : 0;
-      const cambio = corrige ? ahora - v.existencias : 0;
+      const tienda = corrige ? await tiendaPara(u, corrige.tiendaId) : "";
+      const [enEsta] = corrige
+        ? await sql`select cantidad from existencias where variante_id = ${v.id} and tienda_id = ${tienda}`
+        : [];
+      const hay: number = enEsta?.cantidad ?? 0;
+      const cambio = corrige ? ahora - hay : 0;
       if (corrige) {
         if (!(ahora >= 0 && ahora <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántas unidades hay.");
-        if (corrige.antes !== v.existencias)
-          throw new Invalido(
-            `Las unidades cambiaron mientras editabas: ahora hay ${v.existencias}. Recarga la página.`,
-          );
+        if (corrige.antes !== hay)
+          throw new Invalido(`Las unidades cambiaron mientras editabas: ahora hay ${hay}. Recarga la página.`);
       }
       const hechos = await sql.transaction([
         ...(costo === undefined
@@ -305,10 +326,10 @@ export async function editarVariante(
         // Solo si nadie las movió entre tanto: así un reintento tampoco corrige dos veces.
         ...(cambio
           ? [
-              sql`with v as (update variantes set existencias = ${ahora}::int
+              sql`with v as (update variantes set existencias = existencias + ${cambio}::int
                   where id = ${v.id} and existencias = ${v.existencias}::int returning id, costo)
-                insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
-                select ${randomUUID()}, id, 'conteo', ${cambio}::int, costo, 'Corrección al editar',
+                insert into movimientos (id, variante_id, tienda_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+                select ${randomUUID()}, id, ${tienda}, 'conteo', ${cambio}::int, costo, 'Corrección al editar',
                   ${`correccion:${randomUUID()}`}, ${u.nombre}, ${u.id} from v returning id`,
             ]
           : []),
@@ -334,7 +355,7 @@ export async function cambiarIdentifica(productoId: string, identifica: Identifi
         (p.identifica <> '' and ${identifica} = 'ambos') or (
           not exists (select 1 from variantes v where v.producto_id = p.id and v.existencias <> 0)
           and not exists (select 1 from unidades u join variantes v on v.id = u.variante_id
-            where v.producto_id = p.id and u.estado = 'disponible')))
+            where v.producto_id = p.id and u.estado in ('disponible', 'traslado'))))
       returning id`;
     if (!filas.length)
       throw new Invalido(
@@ -347,12 +368,18 @@ export async function cambiarIdentifica(productoId: string, identifica: Identifi
 /* ---------- Entradas y bajas ---------- */
 
 /** Mercancía que llega. `operacion` la genera la pantalla: un reintento no la suma dos veces. */
-export async function registrarEntrada(operacion: string, datos: LineaEntrada[], nota: string): Hecho {
+export async function registrarEntrada(
+  operacion: string,
+  datos: LineaEntrada[],
+  nota: string,
+  tiendaId: string,
+): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       if (!esId(operacion)) throw new Invalido("Recarga la página y vuelve a intentar.");
       const clave = `entrada:${operacion}`;
       if ((await sql`select 1 from movimientos where operacion = ${clave} limit 1`).length) return { id: operacion };
+      const tienda = await tiendaPara(u, tiendaId);
       const ids = (Array.isArray(datos) ? datos : []).map((l) => String(l?.varianteId));
       if (!ids.length) throw new Invalido("Agrega al menos un producto.");
       if (new Set(ids).size < ids.length) throw new Invalido("Hay un producto repetido en la entrada.");
@@ -379,7 +406,7 @@ export async function registrarEntrada(operacion: string, datos: LineaEntrada[],
         .trim()
         .slice(0, 200);
       lineas.sort((a, b) => (a.varianteId < b.varianteId ? -1 : 1));
-      await sql.transaction(lineas.flatMap((l) => entradaSql(l, motivo, clave, u)));
+      await sql.transaction(lineas.flatMap((l) => entradaSql(l, motivo, clave, tienda, u)));
       return { id: operacion };
     }),
   );
@@ -389,7 +416,7 @@ export async function registrarEntrada(operacion: string, datos: LineaEntrada[],
 export async function darDeBaja(
   operacion: string,
   varianteId: string,
-  datos: { cantidad: number; seriales: string[]; motivo: string },
+  datos: { cantidad: number; seriales: string[]; motivo: string; tiendaId: string },
 ): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
@@ -400,8 +427,10 @@ export async function darDeBaja(
         .trim()
         .slice(0, 200);
       if (motivo.length < 4) throw new Invalido("Elige o escribe el motivo.");
-      const v = (await leerVariantes(false)).find((x) => x.id === varianteId && x.tipo === "producto");
-      if (!v) throw new Invalido("Ese producto ya no existe. Recarga la página.");
+      const tienda = await tiendaPara(u, datos?.tiendaId);
+      const hallada = (await leerVariantes(false)).find((x) => x.id === varianteId && x.tipo === "producto");
+      if (!hallada) throw new Invalido("Ese producto ya no existe. Recarga la página.");
+      const v = enTienda(hallada, tienda);
       const seriales = v.identifica ? limpiarSeriales(datos?.seriales) : [];
       if (seriales.some((s) => !v.seriales.includes(s)))
         throw new Invalido("Uno de esos IMEI ya no está disponible. Recarga la página.");
@@ -411,19 +440,18 @@ export async function darDeBaja(
         throw new Invalido(`Solo hay ${Math.max(v.existencias, 0)} en el inventario.`);
       await sql.transaction([
         sql`with v as (update variantes set existencias = existencias - ${cantidad}::int where id = ${v.id} returning id, costo)
-          insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
-          select ${randomUUID()}, id, 'baja', -${cantidad}::int, costo, ${motivo}, ${clave}, ${u.nombre}, ${u.id} from v`,
-        sql`update unidades set estado = 'baja' where variante_id = ${v.id} and estado = 'disponible' and serial = any(${seriales}::text[])`,
+          insert into movimientos (id, variante_id, tienda_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+          select ${randomUUID()}, id, ${tienda}, 'baja', -${cantidad}::int, costo, ${motivo}, ${clave}, ${u.nombre}, ${u.id} from v`,
+        sql`update unidades set estado = 'baja' where variante_id = ${v.id} and tienda_id = ${tienda} and estado = 'disponible' and serial = any(${seriales}::text[])`,
       ]);
       return { id: operacion };
     }),
   );
 }
 
-/** Agrega otro IMEI a un equipo que ya está en el inventario; sigue siendo una sola unidad. */
 /** Corrige los IMEI o seriales de un equipo disponible, por ejemplo uno mal escrito. */
 export async function corregirSerial(varianteId: string, serial: string, nuevo: string): Hecho {
-  return conSesion(INVENTARIO, () =>
+  return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const limpio = limpiarSerial(nuevo);
       const [p] = await sql`select p.identifica from productos p join variantes v on v.producto_id = p.id
@@ -433,14 +461,16 @@ export async function corregirSerial(varianteId: string, serial: string, nuevo: 
       const antes = partesSerial(String(serial));
       await exigirNuevos(partesSerial(limpio).filter((x) => !antes.includes(x)));
       const filas = await sql`update unidades set serial = ${limpio}
-        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible' returning id`;
+        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible'
+          and (${supervisa(u)}::boolean or tienda_id = ${u.tiendaId}) returning id`;
       if (!filas.length) throw new Invalido("Ese equipo ya no está disponible. Recarga la página.");
       return { id: String(varianteId) };
     }),
   );
 }
+/** Agrega otro IMEI a un equipo que ya está en el inventario; sigue siendo una sola unidad. */
 export async function agregarImei(varianteId: string, serial: string, otro: string): Hecho {
-  return conSesion(INVENTARIO, () =>
+  return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const nuevo = limpiarSerial(otro);
       const completo = limpiarSerial(`${serial}/${nuevo}`);
@@ -450,7 +480,8 @@ export async function agregarImei(varianteId: string, serial: string, otro: stri
       if (malo) throw new Invalido(malo);
       await exigirNuevos([nuevo]);
       const filas = await sql`update unidades set serial = ${completo}
-        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible' returning id`;
+        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible'
+          and (${supervisa(u)}::boolean or tienda_id = ${u.tiendaId}) returning id`;
       if (!filas.length) throw new Invalido("Ese equipo ya no está disponible. Recarga la página.");
       return { id: String(varianteId) };
     }),
@@ -459,9 +490,10 @@ export async function agregarImei(varianteId: string, serial: string, otro: stri
 
 /* ---------- Conteo físico ---------- */
 
-async function conteoAbierto(): Promise<Conteo | null> {
+/** Cada tienda lleva su propio conteo. */
+async function conteoAbierto(tienda: string): Promise<Conteo | null> {
   const [c] = await sql`select id, categoria_id as "categoriaId", creado_por as "creadoPor", creado_en as "creadoEn"
-    from conteos where estado = 'abierto'`;
+    from conteos where estado = 'abierto' and tienda_id = ${tienda}`;
   if (!c) return null;
   const lineas =
     await sql`select variante_id as "varianteId", contado, seriales, esperado, esperados, contado_por as "contadoPor"
@@ -474,17 +506,18 @@ async function conteoAbierto(): Promise<Conteo | null> {
 }
 
 /** El conteo en curso, si hay: lo pueden seguir varias personas a la vez. */
-export async function verConteo(): Promise<
-  { ok: true; conteo: Conteo | null } | { ok: false; error: string; sinSesion?: boolean }
-> {
-  return conSesion(INVENTARIO, async () => ({ conteo: await conteoAbierto() }));
+export async function verConteo(
+  tiendaId: string,
+): Promise<{ ok: true; conteo: Conteo | null } | { ok: false; error: string; sinSesion?: boolean }> {
+  return conSesion(INVENTARIO, async (u) => ({ conteo: await conteoAbierto(await tiendaPara(u, tiendaId)) }));
 }
 
-export async function iniciarConteo(categoriaId: string | null): Hecho {
+export async function iniciarConteo(categoriaId: string | null, tiendaId: string): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const id = randomUUID();
-      await sql`insert into conteos (id, categoria_id, creado_por) values (${id}, ${categoriaId || null}, ${u.nombre})`;
+      await sql`insert into conteos (id, categoria_id, tienda_id, creado_por)
+        values (${id}, ${categoriaId || null}, ${await tiendaPara(u, tiendaId)}, ${u.nombre})`;
       return { id };
     }),
   );
@@ -498,9 +531,21 @@ export async function contar(conteoId: string, varianteId: string, contado: numb
       where v.id = ${String(varianteId)}`;
     const malo = leidos.map((s) => errorSerial(s, p?.identifica || undefined)).find(Boolean);
     if (malo) throw new Invalido(malo);
+    const [c] = await sql`select tienda_id from conteos where id = ${String(conteoId)} and estado = 'abierto'
+      and (${supervisa(u)}::boolean or tienda_id = ${u.tiendaId})`;
+    if (!c) throw new Invalido("Este conteo ya se cerró. Recarga la página.");
+    const [ajeno] = await sql`select u.serial, u.estado, t.nombre from unidades u join tiendas t on t.id = u.tienda_id
+      where string_to_array(u.serial, '/') && ${leidos.flatMap(partesSerial)}::text[]
+        and (u.estado = 'traslado' or (u.estado = 'disponible' and u.tienda_id <> ${c.tienda_id})) limit 1`;
+    if (ajeno)
+      throw new Invalido(
+        ajeno.estado === "traslado"
+          ? `${verSerial(ajeno.serial)} va en un traslado: primero márcalo como recibido en Traslados.`
+          : `${verSerial(ajeno.serial)} figura en la tienda ${ajeno.nombre}: primero haz el traslado.`,
+      );
     // Contar un equipo por uno solo de sus IMEI, o por los dos aparte, es contarlo una vez.
     const equipos = (
-      await sql`select serial from unidades where variante_id = ${String(varianteId)} and estado = 'disponible'`
+      await sql`select serial from unidades where variante_id = ${String(varianteId)} and tienda_id = ${c.tienda_id} and estado = 'disponible'`
     ).map((f) => String(f.serial));
     const lista = [...new Set(leidos.map((s) => equipos.find((e) => mismoEquipo(e, s)) ?? s))];
     const repetido = errorSeriales(lista, p?.identifica || undefined);
@@ -510,8 +555,9 @@ export async function contar(conteoId: string, varianteId: string, contado: numb
     const filas = await sql`
       insert into conteo_lineas (conteo_id, variante_id, contado, seriales, esperado, esperados, contado_por)
       select c.id, v.id, case when p.identifica <> '' then ${lista.length}::int else ${n}::int end,
-        case when p.identifica <> '' then ${JSON.stringify(lista)}::jsonb else '[]'::jsonb end, v.existencias,
-        coalesce((select jsonb_agg(x.serial) from unidades x where x.variante_id = v.id and x.estado = 'disponible'), '[]'::jsonb), ${u.nombre}
+        case when p.identifica <> '' then ${JSON.stringify(lista)}::jsonb else '[]'::jsonb end,
+        coalesce((select e.cantidad from existencias e where e.variante_id = v.id and e.tienda_id = c.tienda_id), 0),
+        coalesce((select jsonb_agg(x.serial) from unidades x where x.variante_id = v.id and x.tienda_id = c.tienda_id and x.estado = 'disponible'), '[]'::jsonb), ${u.nombre}
       from conteos c, variantes v join productos p on p.id = v.producto_id
       where c.id = ${String(conteoId)} and c.estado = 'abierto' and v.id = ${String(varianteId)} and p.tipo = 'producto'
       on conflict (conteo_id, variante_id) do update set contado = excluded.contado, seriales = excluded.seriales,
@@ -523,10 +569,11 @@ export async function contar(conteoId: string, varianteId: string, contado: numb
 }
 
 /** Aplica las diferencias de lo que se contó; lo que no se contó queda igual. */
-export async function aplicarConteo(conteoId: string): Hecho {
+export async function aplicarConteo(conteoId: string, tiendaId: string): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
-      const c = await conteoAbierto();
+      const tienda = await tiendaPara(u, tiendaId);
+      const c = await conteoAbierto(tienda);
       if (!c || c.id !== conteoId) throw new Invalido("Este conteo ya se cerró. Recarga la página.");
       if (!c.lineas.length) throw new Invalido("Aún no has contado nada.");
       const difs = c.lineas
@@ -539,20 +586,20 @@ export async function aplicarConteo(conteoId: string): Hecho {
           ...(cantidad
             ? [
                 sql`with v as (update variantes set existencias = existencias + ${cantidad}::int where id = ${l.varianteId} returning id, costo)
-                  insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
-                  select ${randomUUID()}, id, 'conteo', ${cantidad}::int, costo,
+                  insert into movimientos (id, variante_id, tienda_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+                  select ${randomUUID()}, id, ${tienda}, 'conteo', ${cantidad}::int, costo,
                     ${`Contados ${l.contado}, el sistema decía ${l.esperado}`}, ${`conteo:${c.id}`}, ${u.nombre}, ${u.id} from v`,
               ]
             : []),
           ...(faltan.length
             ? [
-                sql`update unidades set estado = 'baja' where variante_id = ${l.varianteId} and estado = 'disponible' and string_to_array(serial, '/') && ${faltan.flatMap(partesSerial)}::text[]`,
+                sql`update unidades set estado = 'baja' where variante_id = ${l.varianteId} and tienda_id = ${tienda} and estado = 'disponible' and string_to_array(serial, '/') && ${faltan.flatMap(partesSerial)}::text[]`,
               ]
             : []),
           ...sobran.map(
             (s) =>
-              sql`insert into unidades (id, variante_id, serial) select ${randomUUID()}, ${l.varianteId}, ${s}
-                where not exists (select 1 from unidades where estado = 'disponible'
+              sql`insert into unidades (id, variante_id, tienda_id, serial) select ${randomUUID()}, ${l.varianteId}, ${tienda}, ${s}
+                where not exists (select 1 from unidades where estado in ('disponible', 'traslado')
                   and string_to_array(serial, '/') && ${partesSerial(s)}::text[])
                 on conflict do nothing`,
           ),
@@ -567,7 +614,7 @@ export async function aplicarConteo(conteoId: string): Hecho {
 export async function cancelarConteo(conteoId: string): Hecho {
   return conSesion(INVENTARIO, async (u) => {
     await sql`update conteos set estado = 'cancelado', cerrado_por = ${u.nombre}, cerrado_en = now()
-      where id = ${String(conteoId)} and estado = 'abierto'`;
+      where id = ${String(conteoId)} and estado = 'abierto' and (${supervisa(u)}::boolean or tienda_id = ${u.tiendaId})`;
     return { id: String(conteoId) };
   });
 }

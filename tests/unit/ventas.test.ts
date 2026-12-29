@@ -106,7 +106,7 @@ describe("validación", () => {
     const v = limpiarVenta(sucia);
     expect(v.electronica).toBe(false);
     expect(v.lineas[0]).toEqual(
-      linea({ varianteId: null, descripcion: "Cable", categoria: "", cantidad: 0, precio: 0 }),
+      linea({ varianteId: null, tiendaId: null, descripcion: "Cable", categoria: "", cantidad: 0, precio: 0 }),
     );
   });
 });

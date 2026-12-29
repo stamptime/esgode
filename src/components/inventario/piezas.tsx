@@ -279,6 +279,8 @@ export function BuscarVariante(props: {
   mapa: Map<string, Variante>;
   onElegir: (v: Variante, serial?: string) => void;
   error?: string;
+  /** Algo más de cada una, p. ej. en qué otras tiendas hay. */
+  nota?: (v: Variante) => ReactNode;
   /** Opción final con lo que se escribió, p. ej. crear el producto. */
   otra?: (texto: string, limpiar: () => void) => ReactNode;
 }) {
@@ -321,6 +323,7 @@ export function BuscarVariante(props: {
               <span className="flex min-w-0 flex-col">
                 <span className="callout">{nombreCompleto(v)}</span>
                 <span className="footnote text-ink-secondary">{textoStock(v, props.mapa)}</span>
+                {props.nota?.(v)}
               </span>
               <span className="data whitespace-nowrap">{verPrecio(v.precio)}</span>
             </button>

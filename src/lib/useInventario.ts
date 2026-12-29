@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogoVenta, listarInventario } from "@/server/inventario";
+import { enTienda } from "./inventario";
 import type { Variante } from "./types";
 import { pedir } from "./useContrato";
 
-/** Las variantes con sus existencias. Se vuelven a leer cada vez que se abre la pantalla. */
-export function useVariantes(para: "inventario" | "venta") {
-  const [variantes, setVariantes] = useState<Variante[] | null>(null);
+/** Las variantes con lo que hay en una tienda, o en todas. Se vuelven a leer cada vez que se abre la pantalla. */
+export function useVariantes(para: "inventario" | "venta", tiendaId = "") {
+  const [todas, setVariantes] = useState<Variante[] | null>(null);
   const [error, setError] = useState("");
   const leer = para === "venta" ? catalogoVenta : listarInventario;
 
@@ -26,6 +27,7 @@ export function useVariantes(para: "inventario" | "venta") {
     };
   }, [leer]);
 
+  const variantes = useMemo(() => todas && todas.map((v) => enTienda(v, tiendaId)), [todas, tiendaId]);
   const mapa = useMemo(() => new Map((variantes ?? []).map((v) => [v.id, v])), [variantes]);
   return { variantes, mapa, error, recargar };
 }
