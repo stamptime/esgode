@@ -144,6 +144,28 @@ const MIGRACIONES = {
     sql`update contratos set aprobado_en = creado_en, aprobado_por = creado_por, editado_en = creado_en, editado_por = creado_por
       where aprobado_en is null and numero is not null and editado_por = ''`,
   ],
+  "2026-12-ventas": [
+    sql`create table if not exists ventas (
+      id text primary key,
+      emisor text not null check (emisor in ('esmer', 'elex')),
+      anio int not null,
+      numero int not null,
+      cliente jsonb not null,
+      lineas jsonb not null,
+      medio text not null check (medio in ('efectivo', 'transferencia', 'tarjeta', 'credito')),
+      notas text not null default '',
+      iva numeric(5, 2) not null,
+      total bigint not null check (total > 0),
+      electronica text not null default 'no' check (electronica in ('no', 'pendiente', 'emitida')),
+      factura_numero text,
+      anulada boolean not null default false,
+      motivo_anulacion text,
+      creado_en timestamptz not null default now(),
+      creado_por text not null,
+      creado_por_id text,
+      unique (emisor, anio, numero))`,
+    sql`create index if not exists ventas_creado_en on ventas (creado_en desc)`,
+  ],
 };
 
 async function migrar() {

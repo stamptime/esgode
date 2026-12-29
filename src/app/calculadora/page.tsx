@@ -122,6 +122,12 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
               <Link href="/contratos" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
                 Mis contratos
               </Link>
+              <Link href="/ventas/nueva" className="es-btn es-btn--primary es-btn--md" role="menuitem">
+                Nueva venta
+              </Link>
+              <Link href="/ventas" className="es-btn es-btn--secondary es-btn--md" role="menuitem">
+                Ventas
+              </Link>
               <Button variant="secondary" onClick={cerrarSesion}>
                 Cerrar sesión
               </Button>

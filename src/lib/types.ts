@@ -178,3 +178,49 @@ export interface AjustesContratos {
   tasa: number; // % mensual sugerido
   usura: number | null; // % mensual máximo legal del mes, si administración lo registró
 }
+
+/* ---------- Ventas ---------- */
+
+export type TipoDocumento = "cc" | "nit" | "ce" | "pasaporte";
+export type MedioPago = "efectivo" | "transferencia" | "tarjeta" | "credito";
+
+export interface LineaVenta {
+  productoId: string | null; // null si no está en el catálogo
+  descripcion: string; // copia del nombre: el comprobante no cambia si cambia el catálogo
+  detalle: string; // serial, IMEI, color…
+  cantidad: number;
+  precio: number; // pesos por unidad, con IVA incluido
+}
+
+/** Lo que el asesor llena en el formulario. */
+export interface VentaNueva {
+  emisor: Acreedor | null; // quién vende; se elige en cada venta
+  cliente: {
+    nombre: string;
+    tipoDoc: TipoDocumento;
+    documento: string;
+    correo: string;
+    cel: string;
+    dir: string;
+  };
+  lineas: LineaVenta[];
+  medio: MedioPago;
+  notas: string;
+  electronica: boolean; // el cliente pidió factura electrónica
+}
+
+/** Venta registrada. No se edita: si algo quedó mal, se anula y se hace otra. */
+export interface Venta extends Omit<VentaNueva, "emisor" | "electronica"> {
+  id: string;
+  emisor: Acreedor;
+  anio: number;
+  numero: number; // consecutivo por emisor y año
+  iva: number; // tarifa en %, incluida en los precios
+  total: number;
+  electronica: "no" | "pendiente" | "emitida";
+  facturaNumero: string | null; // el de la factura electrónica, cuando se emite en el proveedor
+  anulada: boolean;
+  motivoAnulacion: string | null;
+  creadoEn: string;
+  creadoPor: string;
+}

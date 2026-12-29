@@ -1,0 +1,102 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Aviso } from "@/components/contratos/Marco";
+import { Badge, Button, Icon } from "@/components/ui";
+import { Comprobante } from "@/components/ventas/Comprobante";
+import { useRequerirRol } from "@/lib/store";
+import { pedir } from "@/lib/useContrato";
+import { ESTADOS_VENTA, estadoVenta, numeroVenta, resumenVenta } from "@/lib/ventas";
+import { obtenerVenta } from "@/server/ventas";
+import type { Venta } from "@/lib/types";
+
+// Comprobante de una venta. El PDF sale de la impresión del navegador
+// («Guardar como PDF»), igual que en los contratos.
+
+export default function VentaPage() {
+  const usuario = useRequerirRol(["staff", "admin"]);
+  const { id } = useParams<{ id: string }>();
+  const [venta, setVenta] = useState<Venta | null>(null);
+  const [error, setError] = useState("");
+  const [escala, setEscala] = useState(1);
+
+  useEffect(() => {
+    let vigente = true;
+    pedir(obtenerVenta(id))
+      .then((r) => vigente && setVenta(r.venta))
+      .catch((e: Error) => vigente && setError(e.message));
+    return () => {
+      vigente = false;
+    };
+  }, [id]);
+  // En celular la hoja se reduce al ancho de la pantalla; al imprimir, tamaño real.
+  useEffect(() => {
+    const ajustar = () => setEscala(Math.min(1, (window.innerWidth - 32) / 816));
+    ajustar();
+    window.addEventListener("resize", ajustar);
+    return () => window.removeEventListener("resize", ajustar);
+  }, []);
+
+  if (!usuario) return null;
+  const volver = usuario.rol === "admin" ? "/admin/ventas" : "/ventas";
+  if (!venta)
+    return error ? (
+      <Aviso
+        titulo="No se pudo abrir la venta"
+        texto={error}
+        accion={
+          <Link className="es-btn es-btn--secondary es-btn--md" href={volver}>
+            Volver
+          </Link>
+        }
+      />
+    ) : null;
+
+  const estado = ESTADOS_VENTA[estadoVenta(venta)];
+  const cel = venta.cliente.cel.replace(/\D/g, "");
+  const destino = cel.length === 10 ? `57${cel}` : "";
+
+  function imprimir() {
+    const titulo = document.title;
+    document.title = `Comprobante ${numeroVenta(venta!)}`;
+    window.print();
+    document.title = titulo;
+  }
+
+  return (
+    <div className="doc-impresion min-h-dvh bg-surface-sunken">
+      <header className="no-imprimir sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-hairline bg-surface px-4 py-3">
+        <Link
+          href={volver}
+          aria-label="Volver a ventas"
+          className="inline-flex size-9 flex-none items-center justify-center rounded-md text-accent-text"
+        >
+          <Icon name="chevron" size="lg" className="rotate-180" />
+        </Link>
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          <h1 className="headline m-0">Venta {numeroVenta(venta)}</h1>
+          <Badge tone={estado.tono}>{estado.nombre}</Badge>
+        </div>
+        <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+          {venta.anulada ? null : (
+            <a
+              className="es-btn es-btn--secondary es-btn--md"
+              href={`https://wa.me/${destino}?text=${encodeURIComponent(resumenVenta(venta))}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icon name="whatsapp" />
+              WhatsApp
+            </a>
+          )}
+          <Button onClick={imprimir}>Imprimir o guardar PDF</Button>
+        </div>
+      </header>
+      <div className="doc doc-paginas flex flex-col items-center px-4 py-6" style={{ zoom: escala }}>
+        <Comprobante venta={venta} />
+      </div>
+    </div>
+  );
+}

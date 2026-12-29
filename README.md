@@ -50,6 +50,8 @@ node --env-file=.env.local scripts/db.mjs setup
 - `/contratos` — celular, staff: borradores, por firmar y firmados de las últimas dos semanas. Se abre desde el menú de la cuenta en la calculadora.
 - `/contratos/[id]` — revisión con el PDF, enviar a revisión, aprobar (solo administración), forma de firma, copias (Original + Contabilidad, Tienda, Gerencia), evidencias y la foto del original firmado en papel. `/contratos/[id]/firma` es la pantalla que firma el cliente: acepta las condiciones y firma en un recuadro a pantalla completa en horizontal (sin código SMS); se guardan fecha, hora y dispositivo. `/contratos/[id]/documento` es el documento en hojas carta con el anexo de evidencias fotográficas; el PDF sale de «Guardar como PDF» al imprimir.
 - `/admin/contratos` — registro: borradores con su progreso, estado, plan de pagos, registrar pagos, evidencias, copias descargadas y anular con motivo. En **Ajustes** se define la tasa mensual sugerida y la usura del mes (ningún contrato se aprueba con una tasa mayor).
+- `/ventas/nueva`, `/ventas` y `/ventas/[id]` — celular, staff y admin: registrar una venta (productos del catálogo o escritos a mano, cliente, forma de pago), ver las de las últimas dos semanas y el comprobante en PDF. Los precios incluyen IVA (19 %) y el comprobante separa la base. Cada emisor (ELEX o Esmer) lleva su consecutivo por año. Es un comprobante interno, no una factura electrónica: si el cliente la pide, se marca la casilla y queda pendiente.
+- `/admin/ventas` — registro: facturas electrónicas pendientes (se emiten en el proveedor y aquí se anota su número) y anular con motivo. Una venta no se edita.
 - Fotos: privadas en Vercel Blob (`esgode-contratos`); se suben por `/api/contratos/[id]/fotos` y se ven por `/api/contratos/[id]/fotos/[archivo]`, siempre con sesión.
 - `/admin/financieras`, `/admin/categorias`, `/admin/marcas`, `/admin/productos` — catálogos que configura el admin. Eliminar arrastra lo que depende (una categoría se lleva sus marcas, productos y tasas). Los productos activos aparecen en la calculadora para cargar el precio.
 
@@ -68,6 +70,7 @@ node --env-file=.env.local scripts/db.mjs setup
 
 - Código por SMS al firmar en el celular (el diseño lo pide; se dejó por fuera por decisión de la tienda).
 - Revisión legal del texto con ELEX COMPANY SAS y con cuotas semanales o quincenales (la cláusula de intereses sigue diciendo «de manera mensual»).
+- Ventas: conectar el proveedor de factura electrónica y confirmar con el contador qué productos están excluidos de IVA (hoy todos llevan 19 %).
 - Financieras reales y sus reglas (comisiones, seguros, tasa plana); las actuales son placeholders.
 - El resto del CRM (`docs/handoff/design-system/screens.md`). En el menú aparecen deshabilitados.
 - Logo en SVG o alta resolución.

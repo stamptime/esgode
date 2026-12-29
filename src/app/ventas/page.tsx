@@ -1,0 +1,81 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Marco } from "@/components/contratos/Marco";
+import { Badge } from "@/components/ui";
+import { cop, fechaHora } from "@/lib/formato";
+import { useRequerirRol } from "@/lib/store";
+import { pedir } from "@/lib/useContrato";
+import { ESTADOS_VENTA, estadoVenta, numeroVenta } from "@/lib/ventas";
+import { listarVentas } from "@/server/ventas";
+import type { Venta } from "@/lib/types";
+
+// Ventas del staff en el celular: las de las últimas dos semanas.
+
+export default function VentasPage() {
+  const usuario = useRequerirRol(["staff", "admin"]);
+  const router = useRouter();
+  const [ventas, setVentas] = useState<Venta[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (usuario?.rol === "admin") router.replace("/admin/ventas");
+  }, [usuario, router]);
+  useEffect(() => {
+    if (usuario?.rol !== "staff") return;
+    pedir(listarVentas())
+      .then((r) => setVentas(r.ventas))
+      .catch((e: Error) => setError(e.message));
+  }, [usuario]);
+
+  if (usuario?.rol !== "staff") return null;
+  return (
+    <Marco
+      volver="/calculadora"
+      volverLabel="Volver a la calculadora"
+      titulo="Ventas"
+      subtitulo="Las de las últimas dos semanas."
+      pie={
+        <Link href="/ventas/nueva" className="es-btn es-btn--primary es-btn--lg es-btn--pill">
+          Nueva venta
+        </Link>
+      }
+    >
+      {error ? (
+        <div className="callout text-danger-text" role="alert">
+          {error}
+        </div>
+      ) : null}
+      {ventas && !ventas.length ? (
+        <div className="es-card callout py-8 text-center text-ink-secondary">
+          Aún no hay ventas. Registra la primera con «Nueva venta».
+        </div>
+      ) : null}
+      {(ventas ?? []).map((v) => {
+        const estado = ESTADOS_VENTA[estadoVenta(v)];
+        return (
+          <Link
+            key={v.id}
+            href={`/ventas/${v.id}`}
+            className="es-card flex flex-col gap-1.5 px-4 py-3.5 text-ink no-underline"
+          >
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="headline truncate">{v.cliente.nombre}</span>
+              <span className="data whitespace-nowrap">{cop(v.total)}</span>
+            </span>
+            <span className="callout text-ink-secondary">
+              {numeroVenta(v)} · {fechaHora(v.creadoEn)}
+            </span>
+            {estadoVenta(v) === "vendida" ? null : (
+              <Badge tone={estado.tono} className="self-start">
+                {estado.nombre}
+              </Badge>
+            )}
+          </Link>
+        );
+      })}
+    </Marco>
+  );
+}

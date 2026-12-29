@@ -13,6 +13,7 @@ export default async function globalTeardown() {
     const { blobs } = await list({ prefix: `contratos/${id}/` });
     if (blobs.length) await del(blobs.map((b) => b.pathname));
   }
+  await sql`delete from ventas where cliente->>'nombre' like ${"%" + MARCA + "%"}`;
   await sql`delete from usuarios where usuario = 'prueba.e2e'`;
   rmSync(ARCHIVO_ESTADO, { force: true });
   console.log(`Limpieza: ${filas.length} contratos de prueba borrados.`);

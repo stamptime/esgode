@@ -918,6 +918,98 @@
   .doc-liq .tot {
     font-weight: 700;
   }
+
+  /* Comprobante de venta: una hoja; con muchos productos crece y sigue en la siguiente. */
+  .doc-hoja--venta {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 1056px;
+    padding: 56px 72px 48px;
+    font-size: 13px;
+    line-height: 18px;
+  }
+  .doc-venta__cabecera {
+    display: flex;
+    justify-content: space-between;
+    gap: 24px;
+  }
+  .doc-venta__cabecera img {
+    height: 72px;
+    width: auto;
+  }
+  .doc-venta__emisor {
+    margin-top: 12px;
+  }
+  .doc-venta__numero {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: right;
+  }
+  .doc-venta__numero b {
+    font-size: 18px;
+    line-height: 24px;
+  }
+  .doc-venta__cliente {
+    margin: 24px 0 20px;
+    padding: 12px 0;
+    border-top: 1px solid #000;
+    border-bottom: 1px solid #000;
+    overflow-wrap: anywhere;
+  }
+  .doc-venta__tabla {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .doc-venta__tabla th {
+    padding: 6px 8px;
+    border-bottom: 1.5px solid #000;
+    text-align: left;
+  }
+  .doc-venta__tabla td {
+    padding: 8px;
+    border-bottom: 1px solid #ccc;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .doc-venta__tabla tr {
+    break-inside: avoid;
+  }
+  .doc-venta__tabla small {
+    display: block;
+    font-size: 11px;
+    line-height: 15px;
+    color: #444;
+  }
+  .doc-hoja--venta .num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .doc-venta__totales {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 6px 32px;
+    margin: 16px 8px 24px auto;
+    break-inside: avoid;
+  }
+  .doc-venta__totales b {
+    font-size: 16px;
+    line-height: 22px;
+  }
+  .doc-venta__notas {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  .doc-venta__pie {
+    margin-top: auto;
+    padding-top: 24px;
+    font-size: 11px;
+    line-height: 15px;
+  }
 }
 
 @page {
