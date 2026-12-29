@@ -2,20 +2,27 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  IDENTIFICAS,
   MAX_CANTIDAD,
   diferenciaConteo,
+  errorSerial,
   errorSeriales,
   erroresProducto,
   limpiarCodigo,
   limpiarCosto,
   limpiarProducto,
+  limpiarSerial,
   limpiarSeriales,
   limpiarVariante,
+  mismoEquipo,
   nombreVariante,
+  partesSerial,
+  verSerial,
 } from "@/lib/inventario";
 import { ADMIN, INVENTARIO, VENTAS } from "@/lib/roles";
 import type {
   Conteo,
+  Identifica,
   LineaConteo,
   LineaEntrada,
   Movimiento,
@@ -57,8 +64,8 @@ async function guardando<T>(tarea: () => Promise<T>): Promise<T> {
 async function exigirNuevos(seriales: string[]) {
   if (!seriales.length) return;
   const filas =
-    await sql`select serial from unidades where estado = 'disponible' and serial = any(${seriales}::text[]) limit 1`;
-  if (filas[0]) throw new Invalido(`${filas[0].serial} ya está en el inventario.`);
+    await sql`select serial from unidades where estado = 'disponible' and string_to_array(serial, '/') && ${seriales.flatMap(partesSerial)}::text[] limit 1`;
+  if (filas[0]) throw new Invalido(`${verSerial(filas[0].serial)} ya está en el inventario.`);
 }
 
 /* ---------- Consulta ---------- */
@@ -110,7 +117,7 @@ export async function resumenCostos(): Promise<
     const [inventario, mes] = await sql.transaction(
       [
         sql`select coalesce(sum(case when v.existencias > 0 then
-              case when p.serializado then coalesce((select sum(coalesce(u.costo, v.costo, 0)) from unidades u
+              case when p.identifica <> '' then coalesce((select sum(coalesce(u.costo, v.costo, 0)) from unidades u
                 where u.variante_id = v.id and u.estado = 'disponible'), 0)
               else v.existencias * coalesce(v.costo, 0) end end), 0)::float8 as valor,
             coalesce(sum(case when v.existencias > 0 and v.costo is null then v.existencias end), 0)::int as "sinCosto"
@@ -198,8 +205,8 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
         ...nuevos.marcas.map(
           (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
         ),
-        sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, tipo, serializado)
-          values (${nuevo.id}, ${nuevo.categoriaId}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.serializado})`,
+        sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, tipo, identifica)
+          values (${nuevo.id}, ${nuevo.categoriaId}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.identifica})`,
         ...p.variantes.flatMap((v) => varianteSql(nuevo.id, v, operacion, u)),
         ...p.componentes.map(
           (c) =>
@@ -215,12 +222,12 @@ export async function agregarVariante(productoId: string, datos: VarianteNueva):
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const [p] =
-        await sql`select id, serializado from productos where id = ${String(productoId)} and tipo = 'producto'`;
+        await sql`select id, identifica from productos where id = ${String(productoId)} and tipo = 'producto'`;
       if (!p) throw new Invalido("Ese producto ya no existe. Recarga la página.");
-      const v = limpiarVariante(datos, p.serializado);
+      const v = limpiarVariante(datos, !!p.identifica);
       if (!nombreVariante(v.atributos))
         throw new Invalido("Escribe qué cambia en esta variante, por ejemplo el color.");
-      const malo = errorSeriales(v.seriales);
+      const malo = errorSeriales(v.seriales, p.identifica);
       if (malo) throw new Invalido(malo);
       const repetida =
         await sql`select 1 from variantes where producto_id = ${p.id} and nombre = ${nombreVariante(v.atributos)}`;
@@ -252,14 +259,19 @@ export async function editarVariante(
   );
 }
 
-/** Pasar a llevar IMEI, o dejar de llevarlo, solo sin existencias: así la cantidad y los IMEI siempre cuadran. */
-export async function cambiarSerializado(productoId: string, serializado: boolean): Hecho {
+/**
+ * Qué lleva cada unidad. Empezar o dejar de llevarlo, o quitar uno de los dos, solo sin existencias: así
+ * la cantidad y los equipos siempre cuadran. Sumar el que falta se puede en cualquier momento.
+ */
+export async function cambiarIdentifica(productoId: string, identifica: Identifica): Hecho {
   return conSesion(INVENTARIO, async () => {
-    const filas = await sql`update productos p set serializado = ${serializado === true}
-      where id = ${String(productoId)} and tipo = 'producto'
-        and not exists (select 1 from variantes v where v.producto_id = p.id and v.existencias <> 0)
-        and not exists (select 1 from unidades u join variantes v on v.id = u.variante_id
-          where v.producto_id = p.id and u.estado = 'disponible')
+    if (!IDENTIFICAS.includes(identifica)) throw new Invalido("Recarga la página y vuelve a intentar.");
+    const filas = await sql`update productos p set identifica = ${identifica}
+      where id = ${String(productoId)} and tipo = 'producto' and (
+        (p.identifica <> '' and ${identifica} = 'ambos') or (
+          not exists (select 1 from variantes v where v.producto_id = p.id and v.existencias <> 0)
+          and not exists (select 1 from unidades u join variantes v on v.id = u.variante_id
+            where v.producto_id = p.id and u.estado = 'disponible')))
       returning id`;
     if (!filas.length)
       throw new Invalido(
@@ -282,19 +294,19 @@ export async function registrarEntrada(operacion: string, datos: LineaEntrada[],
       if (!ids.length) throw new Invalido("Agrega al menos un producto.");
       if (new Set(ids).size < ids.length) throw new Invalido("Hay un producto repetido en la entrada.");
       const filas =
-        await sql`select v.id, p.serializado, p.nombre from variantes v join productos p on p.id = v.producto_id
+        await sql`select v.id, p.identifica, p.nombre from variantes v join productos p on p.id = v.producto_id
         where p.tipo = 'producto' and v.id = any(${ids}::text[])`;
       const vistos = new Set<string>();
       const lineas = datos.slice(0, 100).map((l) => {
         const v = filas.find((f) => f.id === l.varianteId);
         if (!v) throw new Invalido("Uno de los productos ya no existe. Recarga la página.");
-        const seriales = v.serializado ? limpiarSeriales(l.seriales) : [];
-        const malo = errorSeriales(seriales, vistos);
+        const seriales = v.identifica ? limpiarSeriales(l.seriales) : [];
+        const malo = errorSeriales(seriales, v.identifica, vistos);
         if (malo) throw new Invalido(malo);
-        const cantidad = v.serializado ? seriales.length : Math.min(Math.round(Number(l.cantidad)) || 0, MAX_CANTIDAD);
+        const cantidad = v.identifica ? seriales.length : Math.min(Math.round(Number(l.cantidad)) || 0, MAX_CANTIDAD);
         if (cantidad < 1)
           throw new Invalido(
-            v.serializado ? `Agrega los IMEI o seriales de ${v.nombre}.` : `Escribe cuántos llegaron de ${v.nombre}.`,
+            v.identifica ? `Agrega los IMEI o seriales de ${v.nombre}.` : `Escribe cuántos llegaron de ${v.nombre}.`,
           );
         return { varianteId: String(v.id), cantidad, seriales, costo: limpiarCosto(l.costo) };
       });
@@ -326,7 +338,7 @@ export async function darDeBaja(
       if (motivo.length < 4) throw new Invalido("Elige o escribe el motivo.");
       const v = (await leerVariantes(false)).find((x) => x.id === varianteId && x.tipo === "producto");
       if (!v) throw new Invalido("Ese producto ya no existe. Recarga la página.");
-      const seriales = v.serializado ? limpiarSeriales(datos?.seriales) : [];
+      const seriales = v.identifica ? limpiarSeriales(datos?.seriales) : [];
       if (seriales.some((s) => !v.seriales.includes(s)))
         throw new Invalido("Uno de esos IMEI ya no está disponible. Recarga la página.");
       const cantidad = seriales.length || Math.round(Number(datos?.cantidad)) || 0;
@@ -340,6 +352,25 @@ export async function darDeBaja(
         sql`update unidades set estado = 'baja' where variante_id = ${v.id} and estado = 'disponible' and serial = any(${seriales}::text[])`,
       ]);
       return { id: operacion };
+    }),
+  );
+}
+
+/** Agrega otro IMEI a un equipo que ya está en el inventario; sigue siendo una sola unidad. */
+export async function agregarImei(varianteId: string, serial: string, otro: string): Hecho {
+  return conSesion(INVENTARIO, () =>
+    guardando(async () => {
+      const nuevo = limpiarSerial(otro);
+      const completo = limpiarSerial(`${serial}/${nuevo}`);
+      const [p] = await sql`select p.identifica from productos p join variantes v on v.producto_id = p.id
+        where v.id = ${String(varianteId)}`;
+      const malo = errorSerial(nuevo, p?.identifica) || errorSerial(completo, p?.identifica);
+      if (malo) throw new Invalido(malo);
+      await exigirNuevos([nuevo]);
+      const filas = await sql`update unidades set serial = ${completo}
+        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible' returning id`;
+      if (!filas.length) throw new Invalido("Ese equipo ya no está disponible. Recarga la página.");
+      return { id: String(varianteId) };
     }),
   );
 }
@@ -380,15 +411,24 @@ export async function iniciarConteo(categoriaId: string | null): Hecho {
 /** Guarda lo contado de una variante junto con lo que decía el sistema en ese momento. */
 export async function contar(conteoId: string, varianteId: string, contado: number, seriales: string[]): Hecho {
   return conSesion(INVENTARIO, async (u) => {
-    const lista = [...new Set(limpiarSeriales(seriales))];
-    const malo = errorSeriales(lista);
+    const leidos = limpiarSeriales(seriales);
+    const [p] = await sql`select p.identifica from productos p join variantes v on v.producto_id = p.id
+      where v.id = ${String(varianteId)}`;
+    const malo = leidos.map((s) => errorSerial(s, p?.identifica || undefined)).find(Boolean);
     if (malo) throw new Invalido(malo);
+    // Contar un equipo por uno solo de sus IMEI, o por los dos aparte, es contarlo una vez.
+    const equipos = (
+      await sql`select serial from unidades where variante_id = ${String(varianteId)} and estado = 'disponible'`
+    ).map((f) => String(f.serial));
+    const lista = [...new Set(leidos.map((s) => equipos.find((e) => mismoEquipo(e, s)) ?? s))];
+    const repetido = errorSeriales(lista, p?.identifica || undefined);
+    if (repetido) throw new Invalido(repetido);
     const n = Math.round(Number(contado));
     if (!(n >= 0 && n <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántos hay; si no hay, escribe 0.");
     const filas = await sql`
       insert into conteo_lineas (conteo_id, variante_id, contado, seriales, esperado, esperados, contado_por)
-      select c.id, v.id, case when p.serializado then ${lista.length}::int else ${n}::int end,
-        case when p.serializado then ${JSON.stringify(lista)}::jsonb else '[]'::jsonb end, v.existencias,
+      select c.id, v.id, case when p.identifica <> '' then ${lista.length}::int else ${n}::int end,
+        case when p.identifica <> '' then ${JSON.stringify(lista)}::jsonb else '[]'::jsonb end, v.existencias,
         coalesce((select jsonb_agg(x.serial) from unidades x where x.variante_id = v.id and x.estado = 'disponible'), '[]'::jsonb), ${u.nombre}
       from conteos c, variantes v join productos p on p.id = v.producto_id
       where c.id = ${String(conteoId)} and c.estado = 'abierto' and v.id = ${String(varianteId)} and p.tipo = 'producto'
@@ -424,12 +464,15 @@ export async function aplicarConteo(conteoId: string): Hecho {
             : []),
           ...(faltan.length
             ? [
-                sql`update unidades set estado = 'baja' where variante_id = ${l.varianteId} and estado = 'disponible' and serial = any(${faltan}::text[])`,
+                sql`update unidades set estado = 'baja' where variante_id = ${l.varianteId} and estado = 'disponible' and string_to_array(serial, '/') && ${faltan.flatMap(partesSerial)}::text[]`,
               ]
             : []),
           ...sobran.map(
             (s) =>
-              sql`insert into unidades (id, variante_id, serial) values (${randomUUID()}, ${l.varianteId}, ${s}) on conflict do nothing`,
+              sql`insert into unidades (id, variante_id, serial) select ${randomUUID()}, ${l.varianteId}, ${s}
+                where not exists (select 1 from unidades where estado = 'disponible'
+                  and string_to_array(serial, '/') && ${partesSerial(s)}::text[])
+                on conflict do nothing`,
           ),
         ]),
       ]);

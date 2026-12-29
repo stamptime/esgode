@@ -1,6 +1,6 @@
 import { ACREEDORES, ELEX, ACREEDOR } from "./contratos";
 import { cop, fecha } from "./formato";
-import { errorSerial, limpiarSerial } from "./inventario";
+import { IDENTIFICAS, errorSerial, limpiarSerial, partesSerial } from "./inventario";
 import type {
   Acreedor,
   Categoria,
@@ -175,10 +175,11 @@ export function erroresVenta(v: VentaNueva): Record<string, string> {
     if (!l.productoId && !l.categoria) e[`categoria${i}`] = "Escribe la categoría para agregarlo al catálogo.";
     l.imeis.forEach((imei, j) => {
       if (!imei) return;
-      const malo = errorSerial(imei);
+      const malo = errorSerial(imei, l.identifica || undefined);
       if (malo) e[`imei${i}-${j}`] = malo;
-      else if (vistos.has(imei)) e[`imei${i}-${j}`] = "Este IMEI está repetido en la venta.";
-      vistos.add(imei);
+      else if (partesSerial(imei).some((x) => vistos.has(x)))
+        e[`imei${i}-${j}`] = "Este IMEI está repetido en la venta.";
+      partesSerial(imei).forEach((x) => vistos.add(x));
     });
     if (!(l.cantidad >= 1 && l.cantidad <= 999)) e[`cantidad${i}`] = "Entre 1 y 999.";
     if (l.garantia > MAX_GARANTIA) e[`garantia${i}`] = `Hasta ${MAX_GARANTIA} meses.`;
@@ -227,6 +228,7 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
       varianteId: l?.varianteId ? texto(l.varianteId, 60) : null,
       descripcion: texto(l?.descripcion, 120),
       detalle: texto(l?.detalle, 80),
+      identifica: IDENTIFICAS.find((x) => x && x === l?.identifica),
       // Los vacíos se conservan para que los errores apunten al campo correcto; no se guardan.
       imeis: (Array.isArray(l?.imeis) ? l.imeis : []).slice(0, MAX_IMEIS).map(limpiarSerial),
       categoria: texto(l?.categoria, 80),

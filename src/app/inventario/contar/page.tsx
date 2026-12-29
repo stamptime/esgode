@@ -209,7 +209,7 @@ function Contable(props: {
   const [fallo, setFallo] = useState("");
 
   async function guardar() {
-    if (!v.serializado && n == null) return setFallo("Escribe cuántos hay; si no hay, escribe 0.");
+    if (!v.identifica && n == null) return setFallo("Escribe cuántos hay; si no hay, escribe 0.");
     setOcupado(true);
     setFallo("");
     try {
@@ -240,14 +240,14 @@ function Contable(props: {
         </div>
       ) : (
         <>
-          {v.serializado ? (
-            <Seriales valor={seriales} onChange={setSeriales} />
+          {v.identifica ? (
+            <Seriales lleva={v.identifica} valor={seriales} onChange={setSeriales} />
           ) : (
             <Cantidad label="Cuántos hay" valor={n} onChange={setN} />
           )}
           <Fallo texto={fallo} />
           <Button variant="tinted" disabled={ocupado} onClick={guardar}>
-            {ocupado ? "Guardando…" : v.serializado && !seriales.length ? "Guardar: no hay ninguno" : "Guardar conteo"}
+            {ocupado ? "Guardando…" : v.identifica && !seriales.length ? "Guardar: no hay ninguno" : "Guardar conteo"}
           </Button>
         </>
       )}

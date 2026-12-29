@@ -9,6 +9,8 @@ import { cargarEntorno } from "./entorno";
 const A = "356000000000011";
 const B = "356000000000012";
 const C = "356000000000013";
+const A2 = "356000000000021"; // el segundo de A
+const B2 = "356000000000022";
 const CATEGORIA = nombrePrueba("Inventario");
 
 async function producto(page: Page, tipo: RegExp, nombre: string, precio: string) {
@@ -46,11 +48,15 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   await staff.getByText("Color", { exact: true }).click();
   await staff.getByRole("checkbox", { name: "Negro" }).click();
   await staff.getByRole("checkbox", { name: "Azul" }).click();
-  await staff.getByText("Cada equipo tiene IMEI o serial").click();
+  await staff.getByText("Este producto tiene IMEI").click();
   await staff.getByLabel("Costo por unidad").fill("700000");
   const negro = staff.getByRole("group", { name: "Negro" });
-  await negro.getByLabel("IMEI o serial").fill(A);
-  await negro.getByLabel("IMEI o serial").fill(B);
+  await negro.getByLabel("IMEI", { exact: true }).fill(A);
+  await negro.getByLabel("IMEI", { exact: true }).fill(B);
+  // El primero es de doble SIM: sigue siendo un equipo.
+  await negro.getByRole("listitem").filter({ hasText: A }).getByRole("button", { name: "+ Otro IMEI" }).click();
+  await negro.getByLabel(`Otro IMEI del equipo ${A}`).fill(A2);
+  await expect(negro.getByRole("button", { name: `Quitar ${A} / ${A2}` })).toBeVisible();
   await expect(negro.getByText("2 equipos")).toBeVisible();
   const fono = await guardar(staff);
   const ficha = staff.getByRole("region", { name: "Fono Negro" });
@@ -90,7 +96,10 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
     await staff.getByLabel("Agregar producto").fill(busca);
     await staff.getByRole("button", { name: elige }).first().click();
   }
-  await staff.getByRole("group", { name: "Producto 1" }).getByRole("checkbox", { name: A }).click();
+  await staff
+    .getByRole("group", { name: "Producto 1" })
+    .getByRole("checkbox", { name: `${A} / ${A2}` })
+    .click();
   const suelto = staff.getByRole("group", { name: "Producto 3" });
   await suelto.getByLabel("Cantidad", { exact: true }).fill("6");
   await expect(suelto.getByText(/El sistema solo tiene 5/)).toBeVisible();
@@ -98,7 +107,7 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   await staff.getByLabel("Nombre o razón social").fill(nombrePrueba("Compra Inventario"));
   await staff.getByRole("button", { name: "Registrar venta" }).click();
   await staff.waitForURL(/\/ventas\/[0-9a-f-]{36}$/);
-  await expect(staff.getByRole("article")).toContainText(`IMEI: ${A}`);
+  await expect(staff.getByRole("article")).toContainText(`IMEI: ${A} / ${A2}`);
 
   await staff.goto(`/inventario/${fono}`);
   await expect(ficha.locator(".title-3")).toHaveText("1");
@@ -109,7 +118,7 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   // Anular la venta devuelve todo.
   const admin = await entrar(browser, "admin");
   await admin.goto("/admin/ventas");
-  await admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI").fill(A);
+  await admin.getByPlaceholder("Buscar por número, cliente, documento o IMEI").fill(A2);
   await admin.getByRole("row", { name: /Compra Inventario/ }).click();
   await admin.getByRole("button", { name: "Anular venta" }).click();
   await admin.getByRole("dialog").getByLabel("Motivo").fill("Prueba de inventario");
@@ -126,13 +135,39 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   await staff.goto("/inventario/entrada");
   await staff.getByLabel("Agregar producto").fill("fono azul");
   await staff.getByRole("button", { name: /^Fono Azul/ }).click();
-  await staff.getByLabel("IMEI o serial").fill(A);
+  await staff.getByLabel("IMEI", { exact: true }).fill(A);
   await staff.getByRole("button", { name: "Sumar 1 unidad" }).click();
-  await expect(staff.getByText(`${A} ya está en el inventario.`)).toBeVisible();
+  await expect(staff.getByText(`${A} / ${A2} ya está en el inventario.`)).toBeVisible();
   await staff.getByRole("button", { name: `Quitar ${A}` }).click();
-  await staff.getByLabel("IMEI o serial").fill(C);
+  await staff.getByLabel("IMEI", { exact: true }).fill(C);
   await staff.getByRole("button", { name: "Sumar 1 unidad" }).click();
   await staff.waitForURL(/\/inventario$/);
+
+  // Al otro negro se le agrega su segundo IMEI ya estando en el inventario.
+  await staff.goto(`/inventario/${fono}`);
+  await ficha.getByText("Ver IMEI o seriales").click();
+  await ficha.getByRole("listitem").filter({ hasText: B }).getByRole("button", { name: "+ Otro IMEI" }).click();
+  await ficha.getByLabel(`Otro IMEI del equipo ${B}`).fill(B2);
+  await ficha.getByRole("button", { name: "Guardar número" }).click();
+  await expect(ficha.getByText(`${B} / ${B2}`)).toBeVisible();
+  await expect(ficha.locator(".title-3")).toHaveText("2");
+
+  // Un computador con serial y un teléfono con ambos: pide el serial después del IMEI.
+  await producto(staff, /^Producto/, "Portátil Inv", "2000000");
+  await staff.getByText("Este producto tiene serial").click();
+  await staff.getByLabel("Serial", { exact: true }).fill("20481234");
+  await staff.getByLabel("Serial", { exact: true }).press("Enter");
+  await staff.getByRole("button", { name: "Quitar 20481234" }).click();
+  await staff.getByText("Este producto tiene IMEI").click();
+  await staff.getByText("Cada uno trae 2 IMEI (doble SIM)").click();
+  await staff.getByLabel("IMEI", { exact: true }).fill("356000000000031");
+  await staff.getByLabel(/^Otro IMEI del equipo/).fill("356000000000032");
+  await staff.getByLabel(/^Serial del equipo/).fill("SN-77x");
+  await staff.getByLabel(/^Serial del equipo/).press("Enter");
+  await expect(staff.getByText("1 equipo", { exact: true })).toBeVisible();
+  await guardar(staff);
+  await staff.getByText("Ver IMEI o seriales").click();
+  await expect(staff.getByText("356000000000031 / 356000000000032 / SN77X")).toBeVisible();
 
   // Un forro dañado.
   await staff.goto(`/inventario/${forro}`);
@@ -146,14 +181,16 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   await staff.getByRole("radio", { name: CATEGORIA }).click();
   await staff.getByRole("button", { name: "Empezar a contar" }).click();
   const cn = staff.getByRole("group", { name: "Fono Negro" });
-  await cn.getByLabel("IMEI o serial").fill(A);
+  // Leer los dos IMEI del mismo equipo por aparte cuenta uno.
+  await cn.getByLabel("IMEI", { exact: true }).fill(A);
+  await cn.getByLabel("IMEI", { exact: true }).fill(A2);
   await cn.getByRole("button", { name: "Guardar conteo" }).click();
   await expect(cn.getByText("Falta 1")).toBeVisible();
   const cf = staff.getByRole("group", { name: "Forro Inv", exact: true });
   await cf.getByLabel("Cuántos hay", { exact: true }).fill("5");
   await cf.getByRole("button", { name: "Guardar conteo" }).click();
   await expect(cf.getByText("Sobra 1")).toBeVisible();
-  await expect(staff.getByText(/^2 de 3 contados/)).toBeVisible();
+  await expect(staff.getByText(/^2 de 4 contados/)).toBeVisible();
   await staff.getByRole("button", { name: "Terminar conteo" }).click();
   await expect(staff.getByRole("dialog")).toContainText("Fono Negro: contaste 1, el sistema decía 2");
   await staff.getByRole("dialog").getByRole("button", { name: "Ajustar" }).click();

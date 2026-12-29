@@ -1,4 +1,4 @@
-import type { LineaVenta, ProductoNuevo, TipoProducto, Variante, VarianteNueva } from "./types";
+import type { Identifica, LineaVenta, ProductoNuevo, TipoProducto, Variante, VarianteNueva } from "./types";
 
 // Reglas del inventario que comparten las pantallas y el servidor.
 
@@ -41,28 +41,58 @@ export const nombreCompleto = (v: Pick<Variante, "producto" | "variante">) =>
 
 /* ---------- Seriales ---------- */
 
-/** IMEI o serial como se guarda: mayúsculas, sin espacios ni signos. */
+// Un equipo puede traer varios IMEI (doble SIM, eSIM). Se guardan juntos, separados por «/», y
+// siguen siendo una sola unidad: "356…11/356…12". Cualquiera de ellos la identifica.
+
+export const MAX_IMEI_EQUIPO = 4;
+/** Lo que identifica a un equipo, como se guarda: mayúsculas, sin espacios ni signos, unido por «/». */
 export const limpiarSerial = (s: unknown) =>
   String(s ?? "")
     .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "")
-    .slice(0, 30);
-/** Solo números es un IMEI (15 dígitos); con letras, el serial de otro equipo. */
-export function errorSerial(s: string): string {
-  if (/^\d+$/.test(s)) return s.length === 15 ? "" : "El IMEI tiene 15 dígitos.";
-  return s.length >= 4 ? "" : "Escribe el serial completo.";
+    .split("/")
+    .map((x) => x.replace(/[^A-Z0-9]/g, "").slice(0, 30))
+    .filter(Boolean)
+    .join("/");
+export const partesSerial = (s: string) => s.split("/").filter(Boolean);
+/** Los dos nombran al mismo equipo: comparten al menos un IMEI o serial. */
+export const mismoEquipo = (a: string, b: string) => partesSerial(a).some((x) => partesSerial(b).includes(x));
+export const IDENTIFICAS: Identifica[] = ["", "imei", "serial", "ambos"];
+export const esImei = (parte: string) => /^\d{15}$/.test(parte);
+/** Problema de un equipo según lo que lleva su producto, o "". */
+export function errorSerial(s: string, lleva: Identifica = "ambos"): string {
+  const partes = partesSerial(s);
+  if (!partes.length) return "Escribe el IMEI o serial completo.";
+  if (partes.length > MAX_IMEI_EQUIPO) return `Un equipo lleva hasta ${MAX_IMEI_EQUIPO} IMEI o seriales.`;
+  if (new Set(partes).size < partes.length) return "El mismo número está dos veces en el equipo.";
+  if (lleva === "imei") return partes.every(esImei) ? "" : "El IMEI tiene 15 dígitos.";
+  // Con 14 o 16 dígitos casi siempre es un IMEI mal copiado.
+  if (lleva === "ambos" && partes.some((x) => /^(\d{14}|\d{16})$/.test(x))) return "El IMEI tiene 15 dígitos.";
+  return partes.every((x) => x.length >= 4) ? "" : "Escribe el serial completo.";
 }
-/** Varios pegados de una lista o leídos con un lector: separados por líneas, comas o espacios. */
+/** Nombre de lo que se pide, para etiquetas. */
+export const NOMBRE_IDENTIFICA: Record<Identifica, string> = {
+  "": "IMEI o serial",
+  imei: "IMEI",
+  serial: "Serial",
+  ambos: "IMEI o serial",
+};
+/** Varios pegados de una lista o leídos con un lector: un equipo por línea, coma o espacio. */
 export const separarSeriales = (texto: string) => [
   ...new Set(
     texto
+      .replace(/\s*\/\s*/g, "/")
       .split(/[\s,;]+/)
       .map(limpiarSerial)
       .filter(Boolean),
   ),
 ];
-export const textoSeriales = (l: string[]) =>
-  `${l.every((s) => /^\d{15}$/.test(s)) ? "IMEI" : "IMEI o serial"}: ${l.join(", ")}`;
+/** "356…11 / 356…12" */
+export const verSerial = (s: string) => partesSerial(s).join(" / ");
+export function textoSeriales(l: string[]): string {
+  const partes = l.flatMap(partesSerial);
+  const lleva = partes.every(esImei) ? "imei" : partes.some(esImei) ? "ambos" : "serial";
+  return `${NOMBRE_IDENTIFICA[lleva]}: ${l.map(verSerial).join(", ")}`;
+}
 
 /* ---------- Búsqueda ---------- */
 
@@ -83,8 +113,8 @@ export function buscarVariantes<V extends Buscable>(lista: V[], busca: string): 
 /** Lo que se leyó con un lector: el código, el SKU o el serial exacto de una sola variante. */
 export function leerCodigo<V extends Buscable>(lista: V[], leido: string): { variante: V; serial?: string } | null {
   const serial = limpiarSerial(leido);
-  const conSerial = serial && lista.find((v) => v.seriales.includes(serial));
-  if (conSerial) return { variante: conSerial, serial };
+  const conSerial = serial && lista.find((v) => v.seriales.some((s) => mismoEquipo(s, serial)));
+  if (conSerial) return { variante: conSerial, serial: conSerial.seriales.find((s) => mismoEquipo(s, serial)) };
   const t = leido.trim().toLowerCase();
   const variante = t && lista.find((v) => v.codigo.toLowerCase() === t || v.sku.toLowerCase() === t);
   return variante ? { variante } : null;
@@ -111,8 +141,8 @@ export const ESTADOS_STOCK: Record<
   normal: { nombre: "Disponible", tono: "success" },
 };
 /** «Por revisar»: se vendió más de lo registrado, o los IMEI no cuadran con la cantidad. */
-export function estadoStock(v: Pick<Variante, "existencias" | "minimo" | "serializado" | "seriales">): EstadoStock {
-  if (v.existencias < 0 || (v.serializado && v.seriales.length !== v.existencias)) return "revisar";
+export function estadoStock(v: Pick<Variante, "existencias" | "minimo" | "identifica" | "seriales">): EstadoStock {
+  if (v.existencias < 0 || (v.identifica && v.seriales.length !== v.existencias)) return "revisar";
   if (v.existencias === 0) return "agotado";
   return v.minimo > 0 && v.existencias <= v.minimo ? "bajo" : "normal";
 }
@@ -139,8 +169,8 @@ export function salidasDeVenta(
 export function diferenciaConteo(l: { contado: number; esperado: number; seriales: string[]; esperados: string[] }) {
   return {
     cantidad: l.contado - l.esperado,
-    faltan: l.esperados.filter((s) => !l.seriales.includes(s)),
-    sobran: l.seriales.filter((s) => !l.esperados.includes(s)),
+    faltan: l.esperados.filter((s) => !l.seriales.some((x) => mismoEquipo(x, s))),
+    sobran: l.seriales.filter((s) => !l.esperados.some((x) => mismoEquipo(x, s))),
   };
 }
 
@@ -181,10 +211,10 @@ export function limpiarVariante(v: VarianteNueva, serializado: boolean): Variant
 
 export function limpiarProducto(p: ProductoNuevo): ProductoNuevo {
   const tipo = TIPOS.find((t) => t.value === p?.tipo)?.value ?? "producto";
-  const serializado = tipo === "producto" && p?.serializado === true;
+  const identifica = (tipo === "producto" && IDENTIFICAS.find((x) => x === p?.identifica)) || "";
   const variantes = (Array.isArray(p?.variantes) ? p.variantes : [])
     .slice(0, MAX_VARIANTES)
-    .map((v) => limpiarVariante(v, serializado));
+    .map((v) => limpiarVariante(v, !!identifica));
   const vacia = limpiarVariante({} as VarianteNueva, false);
   return {
     tipo,
@@ -193,7 +223,7 @@ export function limpiarProducto(p: ProductoNuevo): ProductoNuevo {
     marca: texto(p?.marca, 80),
     precio: entero(p?.precio, 999_999_999),
     garantia: entero(p?.garantia, 999),
-    serializado,
+    identifica,
     // Un servicio o un combo no tienen variantes ni existencias propias.
     variantes: tipo === "producto" && variantes.length ? variantes : [{ ...vacia, codigo: variantes[0]?.codigo ?? "" }],
     componentes:
@@ -221,7 +251,7 @@ export function erroresProducto(p: ProductoNuevo): Record<string, string> {
     nombres.add(nombre);
     if (v.codigo && codigos.has(v.codigo)) e[`codigo${i}`] = "Este código está repetido.";
     codigos.add(v.codigo);
-    const malo = errorSeriales(v.seriales, seriales);
+    const malo = errorSeriales(v.seriales, p.identifica, seriales);
     if (malo) e[`seriales${i}`] = malo;
   });
   if (p.tipo === "combo") {
@@ -235,12 +265,13 @@ export function erroresProducto(p: ProductoNuevo): Record<string, string> {
 }
 
 /** Primer problema de una lista de seriales, o "". Los agrega a `vistos` para detectar repetidos entre listas. */
-export function errorSeriales(lista: string[], vistos = new Set<string>()): string {
+export function errorSeriales(lista: string[], lleva: Identifica = "ambos", vistos = new Set<string>()): string {
   for (const s of lista) {
-    const e = errorSerial(s);
-    if (e) return `${s}: ${e}`;
-    if (vistos.has(s)) return `${s} está repetido.`;
-    vistos.add(s);
+    const e = errorSerial(s, lleva);
+    if (e) return `${verSerial(s)}: ${e}`;
+    const repetido = partesSerial(s).find((x) => vistos.has(x));
+    if (repetido) return `${repetido} está repetido.`;
+    partesSerial(s).forEach((x) => vistos.add(x));
   }
   return "";
 }

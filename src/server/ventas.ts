@@ -119,7 +119,9 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
     const creadas = nuevos.productos.map((p) => ({
       id: randomUUID(),
       productoId: p.id,
-      serializado: lineas.some((l) => l.productoId === p.id && l.imeis?.length),
+      identifica:
+        lineas.find((l) => l.productoId === p.id && l.identifica)?.identifica ??
+        (lineas.some((l) => l.productoId === p.id && l.imeis?.length) ? "ambos" : ""),
     }));
     for (const l of lineas) {
       const opciones = [...variantes.values()].filter((x) => x.productoId === l.productoId);
@@ -149,9 +151,9 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
             (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
           ),
           ...nuevos.productos.map(
-            (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, serializado)
+            (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, identifica)
               values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia},
-                ${creadas.some((x) => x.productoId === p.id && x.serializado)})`,
+                ${creadas.find((x) => x.productoId === p.id)?.identifica ?? ""})`,
           ),
           ...creadas.map((x) => sql`insert into variantes (id, producto_id) values (${x.id}, ${x.productoId})`),
           sql`

@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { partesSerial } from "@/lib/inventario";
 import type { Usuario, Variante } from "@/lib/types";
 import { sql } from "./db";
 
@@ -8,7 +9,7 @@ import { sql } from "./db";
 /** Todas las variantes con su producto. El costo solo sale con `conCosto`. */
 export async function leerVariantes(conCosto: boolean): Promise<Variante[]> {
   const filas = await sql`
-    select v.id, p.id as "productoId", p.tipo, p.serializado, m.nombre as marca, p.nombre, v.nombre as variante,
+    select v.id, p.id as "productoId", p.tipo, p.identifica, m.nombre as marca, p.nombre, v.nombre as variante,
       'ESG-' || lpad(v.numero::text, 5, '0') as sku, v.codigo, p.categoria_id as "categoriaId",
       coalesce(v.precio, p.precio)::float8 as precio, p.garantia, v.minimo, v.existencias, v.costo::float8 as costo,
       p.activo and v.activa as activa,
@@ -57,22 +58,24 @@ export function salidaSql(
   seriales: string[],
   u: Usuario,
 ) {
+  // Basta un IMEI para saber qué equipo sale, aunque traiga varios.
+  const partes = seriales.flatMap(partesSerial);
   return [
     ...salidas.map(
       (s) => sql`with m as (
           insert into movimientos (id, variante_id, tipo, cantidad, costo, venta_id, creado_por, creado_por_id)
           select ${randomUUID()}, v.id, 'venta', -${s.cantidad}::int,
             coalesce((select avg(coalesce(x.costo, v.costo)) from unidades x
-              where x.variante_id = v.id and x.estado = 'disponible' and x.serial = any(${seriales}::text[])), v.costo),
+              where x.variante_id = v.id and x.estado = 'disponible' and string_to_array(x.serial, '/') && ${partes}::text[]), v.costo),
             ${ventaId}, ${u.nombre}, ${u.id}
           from variantes v where v.id = ${s.varianteId}
           on conflict do nothing returning variante_id, cantidad)
         update variantes v set existencias = v.existencias + m.cantidad from m where v.id = m.variante_id`,
     ),
-    ...(seriales.length
+    ...(partes.length
       ? [
           sql`update unidades set estado = 'vendida', venta_id = ${ventaId} where estado = 'disponible'
-            and serial = any(${seriales}::text[]) and variante_id = any(${salidas.map((s) => s.varianteId)}::text[])`,
+            and string_to_array(serial, '/') && ${partes}::text[] and variante_id = any(${salidas.map((s) => s.varianteId)}::text[])`,
         ]
       : []),
   ];
@@ -90,6 +93,6 @@ export function devolucionSql(ventaId: string, u: Usuario) {
       update variantes v set existencias = v.existencias + m.cantidad from m where v.id = m.variante_id`,
     sql`update unidades x set estado = 'disponible', venta_id = null
       where x.venta_id = ${ventaId} and x.estado = 'vendida' and exists (select 1 from ventas v where v.id = ${ventaId} and v.anulada)
-        and not exists (select 1 from unidades y where y.serial = x.serial and y.estado = 'disponible')`,
+        and not exists (select 1 from unidades y where string_to_array(y.serial, '/') && string_to_array(x.serial, '/') and y.estado = 'disponible')`,
   ];
 }

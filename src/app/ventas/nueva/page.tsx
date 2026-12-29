@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
-import { BuscarVariante, Chips } from "@/components/inventario/piezas";
+import { BuscarVariante, Chips, LlevaIdentifica, Seriales } from "@/components/inventario/piezas";
 import { Button, SegmentedControl, TextField } from "@/components/ui";
 import { cop } from "@/lib/formato";
-import { disponibles, limpiarSerial, nombreCompleto } from "@/lib/inventario";
+import { NOMBRE_IDENTIFICA, disponibles, nombreCompleto, verSerial } from "@/lib/inventario";
 import { SUPERVISION, VENTAS } from "@/lib/roles";
 import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
@@ -31,6 +31,7 @@ import type {
   Datos,
   LineaNueva,
   EstadoPago,
+  Identifica,
   MedioPago,
   TipoDocumento,
   Usuario,
@@ -136,6 +137,13 @@ function Formulario({
       varianteId: v?.id ?? null,
       descripcion: nombre,
       detalle: "",
+      // Un combo pide lo que lleven sus componentes.
+      identifica:
+        v?.tipo === "combo"
+          ? v.componentes.some((c) => mapa.get(c.varianteId)?.identifica)
+            ? "ambos"
+            : ""
+          : (v?.identifica ?? ""),
       imeis: serial ? [serial] : [],
       categoria: "",
       marca: "",
@@ -212,7 +220,7 @@ function Formulario({
             />
             <TextField
               className="max-w-none"
-              label="Serial o detalle"
+              label="Detalle"
               placeholder="Opcional"
               value={l.detalle}
               onChange={(e) => linea(i, { detalle: e.target.value })}
@@ -220,49 +228,15 @@ function Formulario({
             <Existencias
               linea={l}
               mapa={mapa}
-              onSeriales={(imeis) =>
-                linea(
-                  i,
-                  mapa.get(l.varianteId ?? "")?.tipo === "combo" ? { imeis } : { imeis, cantidad: imeis.length || 1 },
-                )
-              }
+              error={intentado ? l.imeis.map((_, j) => errores[`imei${i}-${j}`]).find(Boolean) : undefined}
+              onIdentifica={(identifica) => linea(i, { identifica, imeis: identifica ? l.imeis : [] })}
+              onSeriales={(todos) => {
+                const imeis = todos.slice(0, MAX_IMEIS);
+                // Cada equipo es una unidad; en un combo, los equipos son de sus componentes.
+                const combo = mapa.get(l.varianteId ?? "")?.tipo === "combo";
+                linea(i, combo ? { imeis } : { imeis, cantidad: imeis.length || 1 });
+              }}
             />
-            {l.imeis.map((imei, j) => (
-              <div key={j} className="flex items-start gap-2">
-                <TextField
-                  className="max-w-none flex-1"
-                  label={`IMEI ${j + 1}`}
-                  placeholder="IMEI de 15 dígitos o serial"
-                  autoComplete="off"
-                  value={imei}
-                  onChange={(e) =>
-                    linea(i, {
-                      imeis: l.imeis.map((x, k) => (k === j ? limpiarSerial(e.target.value) : x)),
-                    })
-                  }
-                  error={error(`imei${i}-${j}`)}
-                />
-                <button
-                  type="button"
-                  aria-label={`Quitar IMEI ${j + 1}`}
-                  className="es-btn es-btn--plain es-btn--md mt-6"
-                  onClick={() => linea(i, { imeis: l.imeis.filter((_, k) => k !== j) })}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-            {l.imeis.length < MAX_IMEIS ? (
-              <Button
-                variant="tinted"
-                size="sm"
-                icon="plus"
-                className="self-start"
-                onClick={() => linea(i, { imeis: [...l.imeis, ""] })}
-              >
-                {l.imeis.length ? "Agregar otro IMEI" : "Agregar IMEI"}
-              </Button>
-            ) : null}
             {l.productoId ? null : (
               <div className="flex flex-col gap-3 rounded-md bg-surface-sunken p-3">
                 <div className="footnote text-ink-secondary">
@@ -491,39 +465,53 @@ function Formulario({
   );
 }
 
-/** Qué equipo sale y aviso si el sistema dice que no alcanza; nunca frena la venta. */
+/** Qué equipo sale, por IMEI o serial, y aviso si el sistema dice que no alcanza; nunca frena la venta. */
 function Existencias(props: {
   linea: LineaNueva;
   mapa: Map<string, Variante>;
+  error?: string;
+  onIdentifica: (v: Identifica) => void;
   onSeriales: (seriales: string[]) => void;
 }) {
   const { linea: l, mapa } = props;
   const v = l.varianteId ? mapa.get(l.varianteId) : undefined;
-  if (!v) return null;
-  const hay = disponibles(v, mapa);
+  if (v?.tipo === "servicio") return null;
+  const hay = v ? disponibles(v, mapa) : null;
   // En un combo, los equipos con IMEI son los de sus componentes.
-  const seriales =
-    v.tipo === "combo" ? v.componentes.flatMap((c) => mapa.get(c.varianteId)?.seriales ?? []) : v.seriales;
+  const partes = v?.tipo === "combo" ? v.componentes.map((c) => mapa.get(c.varianteId)) : [v];
+  const seriales = partes.flatMap((x) => x?.seriales ?? []);
+  const lleva = l.identifica || "";
+  const sueltos = l.imeis.filter((s) => !seriales.includes(s));
+  const elegidos = l.imeis.filter((s) => seriales.includes(s));
+  const escribir = (
+    <Seriales
+      lleva={lleva}
+      valor={sueltos}
+      onChange={(x) => props.onSeriales([...elegidos, ...x])}
+      error={props.error}
+    />
+  );
   return (
     <>
+      {v ? null : <LlevaIdentifica valor={lleva} onChange={props.onIdentifica} />}
       {seriales.length ? (
         <div className="flex flex-col gap-2">
-          <div className="callout">¿Cuál sale? Toca el IMEI o serial.</div>
+          <div className="callout">¿Cuál sale? Toca el {NOMBRE_IDENTIFICA[lleva]}.</div>
           <div className="max-h-44 overflow-y-auto">
             <Chips
-              label="IMEI o serial que sale"
-              opciones={seriales.map((s) => ({ value: s, label: s }))}
+              label="Equipo que sale"
+              opciones={seriales.map((s) => ({ value: s, label: verSerial(s) }))}
               valor={l.imeis}
-              onElegir={(s) =>
-                props.onSeriales(
-                  l.imeis.includes(s)
-                    ? l.imeis.filter((x) => x !== s)
-                    : [...l.imeis.filter(Boolean), s].slice(0, MAX_IMEIS),
-                )
-              }
+              onElegir={(s) => props.onSeriales(l.imeis.includes(s) ? l.imeis.filter((x) => x !== s) : [...l.imeis, s])}
             />
           </div>
+          <details open={sueltos.length || props.error ? true : undefined}>
+            <summary className="callout cursor-pointer text-accent-text">No está en la lista</summary>
+            <div className="mt-3">{escribir}</div>
+          </details>
         </div>
+      ) : lleva ? (
+        escribir
       ) : null}
       {hay != null && hay < l.cantidad ? (
         <div className="callout text-ink-secondary" role="status">

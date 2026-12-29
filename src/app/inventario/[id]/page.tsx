@@ -4,17 +4,27 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Aviso, Marco } from "@/components/contratos/Marco";
-import { Cantidad, Chips, Fallo, Seriales, Stock, soloNumero, textoStock } from "@/components/inventario/piezas";
+import {
+  Cantidad,
+  Chips,
+  Fallo,
+  LlevaIdentifica,
+  Seriales,
+  Stock,
+  soloNumero,
+  textoStock,
+} from "@/components/inventario/piezas";
 import { Button, TextField, Toggle } from "@/components/ui";
 import { cop, fechaHora } from "@/lib/formato";
-import { ATRIBUTOS, MOTIVOS_BAJA, nombreCompleto } from "@/lib/inventario";
+import { ATRIBUTOS, MAX_IMEI_EQUIPO, MOTIVOS_BAJA, nombreCompleto, partesSerial, verSerial } from "@/lib/inventario";
 import { INVENTARIO } from "@/lib/roles";
 import { useRequerirRol } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
 import {
+  agregarImei,
   agregarVariante,
-  cambiarSerializado,
+  cambiarIdentifica,
   darDeBaja,
   editarVariante,
   movimientosDe,
@@ -68,7 +78,6 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
     );
   const [p] = lista;
   const esProducto = p.tipo === "producto";
-  const vacio = lista.every((v) => v.existencias === 0 && !v.seriales.length);
 
   /** Corre un cambio, vuelve a leer todo y cierra el panel. */
   async function hacer(tarea: () => Promise<unknown>) {
@@ -112,9 +121,9 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
                 {c.cantidad} × {mapa.has(c.varianteId) ? nombreCompleto(mapa.get(c.varianteId)!) : "producto"}
               </div>
             ))}
-            {v.serializado && v.seriales.length !== v.existencias ? (
+            {v.identifica && v.seriales.length !== v.existencias ? (
               <div className="callout text-danger-text">
-                Hay {v.seriales.length} IMEI registrados y {v.existencias} en existencias. Haz un conteo de este
+                Hay {v.seriales.length} equipos registrados y {v.existencias} en existencias. Haz un conteo de este
                 producto para cuadrarlo.
               </div>
             ) : null}
@@ -123,7 +132,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
                 <summary className="callout cursor-pointer text-accent-text">Ver IMEI o seriales</summary>
                 <ul className="data m-0 mt-2 flex list-none flex-col gap-1 p-0">
                   {v.seriales.map((s) => (
-                    <li key={s}>{s}</li>
+                    <Equipo key={s} v={v} serial={s} hacer={hacer} />
                   ))}
                 </ul>
               </details>
@@ -161,16 +170,13 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             Agregar variante
           </Button>
           {accion?.tipo === "variante" ? <NuevaVariante p={p} hacer={hacer} /> : null}
-          {vacio ? (
-            <Toggle
-              checked={p.serializado}
-              label="Cada equipo tiene IMEI o serial"
-              onChange={(s) => {
-                setFallo("");
-                hacer(() => pedir(cambiarSerializado(id, s))).catch((e: Error) => setFallo(e.message));
-              }}
-            />
-          ) : null}
+          <LlevaIdentifica
+            valor={p.identifica}
+            onChange={(x) => {
+              setFallo("");
+              hacer(() => pedir(cambiarIdentifica(id, x))).catch((e: Error) => setFallo(e.message));
+            }}
+          />
         </section>
       ) : null}
 
@@ -241,6 +247,35 @@ function Guardar({ texto, hacer, tarea }: { texto: string; hacer: Hacer; tarea: 
   );
 }
 
+/** Un equipo disponible, con todos sus IMEI; se le puede sumar otro. */
+function Equipo({ v, serial, hacer }: { v: Variante; serial: string; hacer: Hacer }) {
+  const [otro, setOtro] = useState<string | null>(null);
+  return (
+    <li className="flex flex-col gap-2 border-b border-hairline py-1.5 last:border-b-0">
+      <span className="flex items-center justify-between gap-2">
+        {verSerial(serial)}
+        {v.identifica !== "serial" && partesSerial(serial).length < MAX_IMEI_EQUIPO ? (
+          <Button variant="plain" size="sm" onClick={() => setOtro(otro == null ? "" : null)}>
+            {otro == null ? (v.identifica === "ambos" ? "+ IMEI o serial" : "+ Otro IMEI") : "Cancelar"}
+          </Button>
+        ) : null}
+      </span>
+      {otro == null ? null : (
+        <>
+          <TextField
+            className="max-w-none"
+            label={`${v.identifica === "ambos" ? "Otro IMEI o serial" : "Otro IMEI"} del equipo ${verSerial(serial)}`}
+            autoComplete="off"
+            value={otro}
+            onChange={(e) => setOtro(e.target.value)}
+          />
+          <Guardar texto="Guardar número" hacer={hacer} tarea={() => pedir(agregarImei(v.id, serial, otro))} />
+        </>
+      )}
+    </li>
+  );
+}
+
 const PANEL = "flex flex-col gap-3 border-t border-hairline pt-3";
 function CampoCosto(props: { valor: number; onChange: (n: number) => void }) {
   return (
@@ -263,8 +298,8 @@ function Entrada({ v, hacer }: { v: Variante; hacer: Hacer }) {
   const [costo, setCosto] = useState(0);
   return (
     <div className={PANEL}>
-      {v.serializado ? (
-        <Seriales valor={seriales} onChange={setSeriales} />
+      {v.identifica ? (
+        <Seriales lleva={v.identifica} valor={seriales} onChange={setSeriales} />
       ) : (
         <Cantidad label="Cuántos llegaron" valor={cantidad} onChange={setCantidad} />
       )}
@@ -297,7 +332,7 @@ function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
           <div className="callout">¿Cuáles salen?</div>
           <Chips
             label="Equipos"
-            opciones={v.seriales.map((s) => ({ value: s, label: s }))}
+            opciones={v.seriales.map((s) => ({ value: s, label: verSerial(s) }))}
             valor={seriales}
             onElegir={(s) => setSeriales((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]))}
           />
@@ -379,8 +414,8 @@ function NuevaVariante({ p, hacer }: { p: Variante; hacer: Hacer }) {
           onChange={(e) => setAtributos((x) => ({ ...x, [a.nombre]: e.target.value }))}
         />
       ))}
-      {p.serializado ? (
-        <Seriales valor={seriales} onChange={setSeriales} />
+      {p.identifica ? (
+        <Seriales lleva={p.identifica} valor={seriales} onChange={setSeriales} />
       ) : (
         <Cantidad label="Cuántos hay" valor={cantidad} onChange={setCantidad} />
       )}

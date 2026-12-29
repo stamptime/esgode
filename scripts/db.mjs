@@ -102,7 +102,7 @@ async function setup() {
         values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.activo})`,
     ),
     sql`insert into variantes (id, producto_id) select gen_random_uuid()::text, id from productos`,
-    sql`update productos set serializado = true`,
+    sql`update productos set identifica = 'imei'`,
     ...TASAS_SEMILLA.map(
       (
         t,
@@ -314,6 +314,15 @@ const MIGRACIONES = {
     sql`insert into variantes (id, producto_id) select gen_random_uuid()::text, id from productos p
       where not exists (select 1 from variantes v where v.producto_id = p.id)`,
     sql`update productos set serializado = true where categoria_id in ('cel', 'tab')`,
+  ],
+  // Un producto puede llevar IMEI, serial o ambos; reemplaza a "serializado", que ya no se usa.
+  "2026-12-identifica": [
+    sql`alter table productos add column if not exists identifica text not null default ''
+      check (identifica in ('', 'imei', 'serial', 'ambos'))`,
+    sql`update productos p set identifica = case when exists (
+        select 1 from unidades u join variantes v on v.id = u.variante_id
+        where v.producto_id = p.id and u.serial !~ '^[0-9]{15}(/[0-9]{15})*$') then 'ambos' else 'imei' end
+      where serializado`,
   ],
 };
 

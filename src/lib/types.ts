@@ -58,12 +58,15 @@ export interface Producto {
 /** Un servicio no lleva existencias; un combo descuenta las de sus componentes. */
 export type TipoProducto = "producto" | "servicio" | "combo";
 
+/** Con qué se controla cada unidad; "" si solo se cuenta por cantidad. */
+export type Identifica = "" | "imei" | "serial" | "ambos";
+
 /** Lo que se vende y se cuenta: un producto en un color, una memoria… */
 export interface Variante {
   id: string;
   productoId: string;
   tipo: TipoProducto;
-  serializado: boolean; // cada unidad con su IMEI o serial
+  identifica: Identifica; // cómo se distingue cada unidad
   producto: string; // "Samsung Galaxy A55"
   variante: string; // "256 GB · Negro" · "" si solo hay una
   sku: string; // "ESG-00012"
@@ -108,7 +111,7 @@ export interface ProductoNuevo {
   marca: string;
   precio: number;
   garantia: number;
-  serializado: boolean;
+  identifica: Identifica;
   variantes: VarianteNueva[];
   componentes: { varianteId: string; cantidad: number }[];
 }
@@ -288,6 +291,7 @@ export interface LineaVenta {
   varianteId?: string | null; // la que sale del inventario
   descripcion: string; // copia del nombre: el comprobante no cambia si cambia el catálogo
   detalle: string; // serial, color…
+  identifica?: Identifica; // qué se pide al venderlo
   imeis?: string[]; // sin él en las ventas anteriores a este campo
   garantia?: number; // meses; 0 o sin él, el comprobante no la menciona
   cantidad: number;

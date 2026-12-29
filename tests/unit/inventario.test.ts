@@ -5,6 +5,7 @@ import {
   diferenciaConteo,
   disponibles,
   errorSerial,
+  errorSeriales,
   erroresProducto,
   estadoStock,
   leerCodigo,
@@ -22,7 +23,7 @@ const v = (id: string, parche: Partial<Variante> = {}) =>
   ({
     id,
     tipo: "producto",
-    serializado: false,
+    identifica: "",
     existencias: 5,
     minimo: 0,
     seriales: [],
@@ -43,15 +44,41 @@ describe("variantes", () => {
 });
 
 describe("seriales", () => {
-  it("un IMEI tiene 15 dígitos; con letras es un serial", () => {
-    expect(errorSerial(A)).toBe("");
-    expect(errorSerial("123")).not.toBe("");
-    expect(errorSerial("C02XK1ABJG5H")).toBe("");
+  it("exige lo que lleva el producto: IMEI, serial o ambos", () => {
+    const acepta = (s: string) => (["imei", "serial", "ambos"] as const).filter((x) => !errorSerial(s, x));
+    expect(acepta(A)).toEqual(["imei", "serial", "ambos"]);
+    expect(acepta("C02XK1ABJG5H")).toEqual(["serial", "ambos"]);
+    expect(acepta("20481234")).toEqual(["serial", "ambos"]); // hay seriales solo de números
+    expect(acepta(A.slice(1))).toEqual(["serial"]); // un IMEI al que le falta un dígito
+    expect(acepta(`${A}/C02XK1`)).toEqual(["serial", "ambos"]);
+    expect(acepta("123")).toEqual([]);
   });
   it("recibe una lista pegada y quita los repetidos", () => {
     expect(separarSeriales(`${A}\n${B}, ${A}  c02-xk1`)).toEqual([A, B, "C02XK1"]);
     expect(textoSeriales([A])).toBe(`IMEI: ${A}`);
+    expect(textoSeriales(["C02XK1"])).toBe("Serial: C02XK1");
     expect(textoSeriales([A, "C02XK1"])).toMatch(/^IMEI o serial:/);
+  });
+});
+
+describe("un equipo con varios IMEI", () => {
+  const AB = `${A}/${B}`;
+  it("se guarda junto y se valida cada IMEI", () => {
+    expect(separarSeriales(`${A} / ${B}\n356000000000011`)).toEqual([AB, "356000000000011"]);
+    expect(errorSerial(AB)).toBe("");
+    expect(errorSerial(`${A}/123`, "imei")).toMatch(/15 dígitos/);
+    expect(errorSerial(`${A}/${A}`)).toMatch(/dos veces/);
+    expect(errorSeriales([AB, B])).toMatch(/repetido/);
+    expect(textoSeriales([AB])).toBe(`IMEI: ${A} / ${B}`);
+  });
+  it("cualquiera de sus IMEI lo identifica, también al contar", () => {
+    const lista = [{ producto: "Fono", variante: "", sku: "ESG-1", codigo: "", seriales: [AB] }];
+    expect(leerCodigo(lista, B)).toEqual({ variante: lista[0], serial: AB });
+    expect(diferenciaConteo({ contado: 1, esperado: 1, seriales: [B], esperados: [AB] })).toEqual({
+      cantidad: 0,
+      faltan: [],
+      sobran: [],
+    });
   });
 });
 
@@ -109,7 +136,7 @@ describe("existencias", () => {
     expect(estadoStock(v("x", { existencias: 2, minimo: 2 }))).toBe("bajo");
     expect(estadoStock(v("x", { existencias: 2 }))).toBe("normal");
     expect(estadoStock(v("x", { existencias: -1 }))).toBe("revisar");
-    expect(estadoStock(v("x", { existencias: 2, serializado: true, seriales: [A] }))).toBe("revisar");
+    expect(estadoStock(v("x", { existencias: 2, identifica: "imei", seriales: [A] }))).toBe("revisar");
   });
   it("el conteo compara contra lo que había al contar", () => {
     expect(diferenciaConteo({ contado: 1, esperado: 2, seriales: ["N"], esperados: [A, B] })).toEqual({
@@ -128,7 +155,7 @@ describe("producto nuevo", () => {
     marca: "Samsung",
     precio: 1_899_900,
     garantia: 12,
-    serializado: true,
+    identifica: "imei",
     variantes: [
       { atributos: { Color: "Negro" }, precio: 0, codigo: "", minimo: 1, cantidad: 9, seriales: [A], costo: null },
     ],
@@ -148,7 +175,7 @@ describe("producto nuevo", () => {
   });
   it("un servicio no lleva existencias y un combo necesita componentes", () => {
     const s = limpiarProducto({ ...base, tipo: "servicio" });
-    expect([s.serializado, s.variantes.length, s.variantes[0].cantidad]).toEqual([false, 1, 0]);
+    expect([s.identifica, s.variantes.length, s.variantes[0].cantidad]).toEqual(["", 1, 0]);
     expect(Object.keys(erroresProducto(limpiarProducto({ ...base, tipo: "combo" })))).toEqual(["componentes"]);
   });
 });

@@ -3,8 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Opcion } from "@/components/contratos/Marco";
-import { BuscarVariante, Cantidad, Chips, Fallo, Seriales, soloNumero } from "@/components/inventario/piezas";
-import { Button, TextField, Toggle } from "@/components/ui";
+import {
+  BuscarVariante,
+  Cantidad,
+  Chips,
+  Fallo,
+  LlevaIdentifica,
+  Seriales,
+  soloNumero,
+} from "@/components/inventario/piezas";
+import { Button, TextField } from "@/components/ui";
 import { cop } from "@/lib/formato";
 import {
   ATRIBUTOS,
@@ -21,7 +29,7 @@ import { refrescar, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes, useVuelta } from "@/lib/useInventario";
 import { crearProductoInventario } from "@/server/inventario";
-import type { ProductoNuevo, TipoProducto, VarianteNueva } from "@/lib/types";
+import type { Identifica, ProductoNuevo, TipoProducto, VarianteNueva } from "@/lib/types";
 
 // Producto nuevo: qué es, en qué versiones viene y cuántos hay de cada una.
 
@@ -48,7 +56,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
   const [costo, setCosto] = useState(0);
   const [garantia, setGarantia] = useState(0);
   const [minimo, setMinimo] = useState(1);
-  const [serializado, setSerializado] = useState(false);
+  const [identifica, setIdentifica] = useState<Identifica>("");
   const [elegidos, setElegidos] = useState<Record<string, string[]>>({});
   const [filas, setFilas] = useState<Record<string, Fila>>({});
   const [componentes, setComponentes] = useState<{ varianteId: string; cantidad: number }[]>([]);
@@ -67,7 +75,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
     marca,
     precio,
     garantia,
-    serializado,
+    identifica,
     variantes: lista.map((atributos) => {
       const f = fila(nombreVariante(atributos));
       return { ...f, atributos, minimo, costo: f.costo ?? (costo || null) };
@@ -140,7 +148,8 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
           onElegir={(v) => {
             setCategoria(v);
             // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
-            if (["cel", "tab"].includes(categorias.find((c) => c.nombre === v)?.id ?? "")) setSerializado(true);
+            if (["cel", "tab"].includes(categorias.find((c) => c.nombre === v)?.id ?? ""))
+              setIdentifica((x) => x || "imei");
           }}
         />
         {categoria === OTRA ? (
@@ -244,7 +253,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
 
           <section className="flex flex-col gap-3">
             <div className="es-caption-label">Cuántos hay</div>
-            <Toggle checked={serializado} onChange={setSerializado} label="Cada equipo tiene IMEI o serial" />
+            <LlevaIdentifica valor={identifica} onChange={setIdentifica} />
             <div className="grid grid-cols-2 gap-3">
               <TextField
                 className="max-w-none"
@@ -270,8 +279,9 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
               return (
                 <div key={n} role="group" aria-label={n || "Existencias"} className="es-card flex flex-col gap-3 p-4">
                   {n ? <div className="headline">{n}</div> : null}
-                  {serializado ? (
+                  {identifica ? (
                     <Seriales
+                      lleva={identifica}
                       valor={f.seriales}
                       onChange={(seriales) => cambiar(n, { seriales })}
                       error={error(`seriales${i}`)}

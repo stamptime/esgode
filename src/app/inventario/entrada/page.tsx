@@ -42,7 +42,7 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
   const [fallo, setFallo] = useState("");
   const cambiar = (i: number, parche: Partial<LineaEntrada>) =>
     setLineas((p) => p.map((l, j) => (j === i ? { ...l, ...parche } : l)));
-  const total = lineas.reduce((s, l) => s + (mapa.get(l.varianteId)?.serializado ? l.seriales.length : l.cantidad), 0);
+  const total = lineas.reduce((s, l) => s + (mapa.get(l.varianteId)?.identifica ? l.seriales.length : l.cantidad), 0);
 
   async function guardar() {
     setOcupado(true);
@@ -96,8 +96,8 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
                 Quitar
               </Button>
             </div>
-            {v.serializado ? (
-              <Seriales valor={l.seriales} onChange={(seriales) => cambiar(i, { seriales })} />
+            {v.identifica ? (
+              <Seriales lleva={v.identifica} valor={l.seriales} onChange={(seriales) => cambiar(i, { seriales })} />
             ) : (
               <Cantidad label="Cuántos llegaron" valor={l.cantidad} onChange={(cantidad) => cambiar(i, { cantidad })} />
             )}
@@ -120,7 +120,7 @@ function Formulario({ onGuardada }: { onGuardada: () => void }) {
         )}
         mapa={mapa}
         onElegir={(v) =>
-          setLineas((p) => [...p, { varianteId: v.id, cantidad: v.serializado ? 0 : 1, seriales: [], costo: null }])
+          setLineas((p) => [...p, { varianteId: v.id, cantidad: v.identifica ? 0 : 1, seriales: [], costo: null }])
         }
       />
       <div className="callout text-ink-secondary">

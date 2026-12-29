@@ -17,11 +17,9 @@ test("venta con factura electrónica, de la caja al registro", async ({ browser 
   await staff.getByLabel("Agregar producto").fill(producto);
   await staff.getByRole("button", { name: /como producto nuevo/ }).click();
   await staff.getByRole("combobox", { name: "Categoría" }).fill(nombrePrueba("Categoría"));
-  for (const [i, imei] of ["351234567890123", "351234567890124"].entries()) {
-    await staff.getByRole("button", { name: /Agregar (otro )?IMEI/ }).click();
-    await staff.getByLabel(`IMEI ${i + 1}`, { exact: true }).fill(imei);
-  }
-  await staff.getByLabel("Cantidad", { exact: true }).fill("2");
+  await staff.getByText("Este producto tiene IMEI").click();
+  for (const imei of ["351234567890123", "351234567890124"]) await staff.getByLabel("IMEI", { exact: true }).fill(imei);
+  await expect(staff.getByLabel("Cantidad", { exact: true })).toHaveValue("2"); // dos equipos
   await staff.getByLabel("Precio por unidad").fill("59500");
   await staff.getByLabel("Garantía en meses").fill("6");
   await staff.getByLabel("Nombre o razón social").fill(nombre);
