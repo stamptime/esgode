@@ -12,6 +12,7 @@ import {
   SegmentedControl,
   StatCard,
   TextField,
+  cx,
   type DataColumn,
 } from "@/components/ui";
 import { cop, esHoy, fechaHora } from "@/lib/formato";
@@ -219,7 +220,7 @@ function Detalle(props: {
   }
 
   return (
-    <aside className={claseInspector(props.abierto)} aria-label="Detalle de la venta">
+    <aside className={cx(claseInspector(props.abierto), "cambio")} aria-label="Detalle de la venta">
       <VolverALista onClick={props.onCerrar} />
       <div className="flex flex-col items-start gap-2">
         <div className="callout text-ink-secondary">{numeroVenta(v)}</div>

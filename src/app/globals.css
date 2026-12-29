@@ -161,6 +161,25 @@
     display: block;
   }
 
+  /* Detalle de otro registro: el panel queda quieto y su contenido entra, para que se note el cambio */
+  @media (prefers-reduced-motion: no-preference) {
+    .cambio > :not(dialog) {
+      animation: cambio 280ms var(--ease-standard) backwards;
+    }
+    .cambio > :nth-child(n + 3) {
+      animation-delay: 50ms;
+    }
+    .cambio > :nth-child(n + 4) {
+      animation-delay: 100ms;
+    }
+  }
+  @keyframes cambio {
+    from {
+      opacity: 0;
+      transform: translateX(20px);
+    }
+  }
+
   /* Tasas: chips de selección */
   .chip {
     height: 32px;
