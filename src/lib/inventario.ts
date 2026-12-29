@@ -186,6 +186,17 @@ export function atributosConocidos(lista: Pick<Variante, "atributos">[]): { nomb
     return { nombre, valores: [...base, ...mas.map((x) => x.nombre).filter((x) => !yaEsta(base, x))] };
   });
 }
+/** La misma variante, sin importar el orden de los tipos, las tildes ni las mayúsculas. */
+export function mismosAtributos(a: Record<string, string>, b: Record<string, string>) {
+  const clave = (x: Record<string, string>) =>
+    JSON.stringify(
+      Object.entries(x)
+        .filter(([, v]) => v)
+        .map((par) => par.map(sinTildes))
+        .sort(([m], [n]) => (m < n ? -1 : 1)),
+    );
+  return clave(a) === clave(b);
+}
 /** El que ya existe escrito igual salvo tildes y mayúsculas. */
 export const yaEsta = (lista: string[], x: string) => lista.find((y) => sinTildes(y) === sinTildes(x));
 export const limpiarAtributo = (x: string) => x.trim().replace(/\s+/g, " ").slice(0, 40);
@@ -288,6 +299,23 @@ export function limpiarProducto(p: ProductoNuevo): ProductoNuevo {
 }
 
 /** Errores por campo del producto ya limpio. Los de una variante llevan su posición: `codigo0`. */
+/** Lo que falla en cada variante: `variante0`, `codigo0`, `seriales0`… */
+export function erroresVariantes(variantes: VarianteNueva[], identifica: Identifica): Record<string, string> {
+  const e: Record<string, string> = {};
+  const nombres = new Set<string>();
+  const codigos = new Set<string>();
+  const seriales = new Set<string>();
+  variantes.forEach((v, i) => {
+    const nombre = nombreVariante(v.atributos);
+    if (nombres.has(nombre)) e[`variante${i}`] = "Esta variante está repetida.";
+    nombres.add(nombre);
+    if (v.codigo && codigos.has(v.codigo)) e[`codigo${i}`] = "Este código está repetido.";
+    codigos.add(v.codigo);
+    const malo = errorSeriales(v.seriales, identifica, seriales);
+    if (malo) e[`seriales${i}`] = malo;
+  });
+  return e;
+}
 export function erroresProducto(p: ProductoNuevo): Record<string, string> {
   const e: Record<string, string> = {};
   if (p.nombre.length < 2) e.nombre = "Escribe el nombre, por ejemplo Galaxy A55.";
@@ -295,18 +323,7 @@ export function erroresProducto(p: ProductoNuevo): Record<string, string> {
   // Un producto se puede inventariar antes de saber su precio; al vender se exige.
   if (!p.precio && p.tipo !== "producto") e.precio = "Escribe el precio de venta en pesos.";
   if (p.garantia > 60) e.garantia = "Hasta 60 meses.";
-  const nombres = new Set<string>();
-  const codigos = new Set<string>();
-  const seriales = new Set<string>();
-  p.variantes.forEach((v, i) => {
-    const nombre = nombreVariante(v.atributos);
-    if (nombres.has(nombre)) e[`variante${i}`] = "Esta variante está repetida.";
-    nombres.add(nombre);
-    if (v.codigo && codigos.has(v.codigo)) e[`codigo${i}`] = "Este código está repetido.";
-    codigos.add(v.codigo);
-    const malo = errorSeriales(v.seriales, p.identifica, seriales);
-    if (malo) e[`seriales${i}`] = malo;
-  });
+  Object.assign(e, erroresVariantes(p.variantes, p.identifica));
   if (p.tipo === "combo") {
     if (!p.componentes.length) e.componentes = "Agrega los productos que trae el combo.";
     else if (p.componentes.some((c) => !c.varianteId || !c.cantidad))

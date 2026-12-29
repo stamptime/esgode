@@ -53,8 +53,14 @@ test("una persona crea su cuenta con el link y el link no vuelve a servir", asyn
   await persona.waitForURL(/\/ventas$/);
   await expect(persona.getByText("Registro de pruebas")).toBeVisible();
   // Vuelve a entrar con la cédula escrita con puntos.
+  // Aunque cerrar la sesión tarde, el login no aparece antes para luego recargarse y borrar lo escrito.
+  await persona.route("**/*", async (r) => {
+    if (r.request().method() === "POST") await new Promise((listo) => setTimeout(listo, 1500));
+    await r.continue();
+  });
   await persona.getByRole("button", { name: "Salir" }).click();
   await persona.waitForURL(/\/login$/);
+  await persona.unroute("**/*");
   await campo("Usuario").fill("1.118.444.555");
   await campo("Contraseña").fill(clave);
   await persona.getByRole("button", { name: "Ingresar" }).click();

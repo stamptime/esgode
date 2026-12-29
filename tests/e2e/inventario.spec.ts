@@ -125,6 +125,18 @@ test("el inventario se registra, se vende, se devuelve y se cuenta", async ({ br
   await expect(ficha).toContainText("ESG-");
   await expect(ficha).toContainText("Disponible");
   await expect(staff.getByRole("region", { name: "Fono Azul" })).toContainText("Agotado");
+  // Un IMEI mal escrito se corrige; aquí queda como estaba.
+  await ficha.getByText("Ver IMEI o seriales").click();
+  for (const [antes, despues] of [
+    [B, "356000000000099"],
+    ["356000000000099", B],
+  ]) {
+    await ficha.getByRole("listitem").filter({ hasText: antes }).getByRole("button", { name: "Corregir" }).click();
+    await ficha.getByRole("textbox", { name: "IMEI correcto" }).fill(despues);
+    await ficha.getByRole("button", { name: "Guardar número" }).click();
+    await expect(ficha.getByRole("listitem").filter({ hasText: despues })).toBeVisible();
+  }
+  await ficha.getByText("Ver IMEI o seriales").click();
   await expect(staff.getByText(/Costo promedio/)).toHaveCount(0); // el costo es solo de administración
 
   // Accesorio por cantidad, combo con los dos y un servicio.

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Aviso, Marco } from "@/components/contratos/Marco";
+import { ElegirAtributos, FilasVariantes, HayUnidades, useArmado } from "@/components/inventario/ArmarVariantes";
 import {
   Cantidad,
   Chips,
@@ -20,21 +21,24 @@ import { cop, fechaHora, verPrecio } from "@/lib/formato";
 import {
   MAX_IMEI_EQUIPO,
   MOTIVOS_BAJA,
-  atributosConocidos,
-  limpiarAtributo,
+  MAX_VARIANTES,
+  erroresVariantes,
+  limpiarVariante,
+  mismosAtributos,
   nombreCompleto,
+  nombreVariante,
   partesSerial,
   verSerial,
-  yaEsta,
 } from "@/lib/inventario";
 import { INVENTARIO } from "@/lib/roles";
-import { descontinuarProducto, useRequerirRol } from "@/lib/store";
+import { descontinuarProducto, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
 import {
   agregarImei,
-  agregarVariante,
+  agregarVariantes,
   cambiarIdentifica,
+  corregirSerial,
   darDeBaja,
   editarVariante,
   movimientosDe,
@@ -177,7 +181,7 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             </div>
             {abierta === "entrada" ? <Entrada v={v} hacer={hacer} /> : null}
             {abierta === "baja" ? <Baja v={v} hacer={hacer} /> : null}
-            {abierta === "editar" ? <Editar v={v} admin={admin} hacer={hacer} /> : null}
+            {abierta === "editar" ? <Editar v={v} lista={lista} todas={variantes} admin={admin} hacer={hacer} /> : null}
           </section>
         );
       })}
@@ -190,9 +194,9 @@ function Producto({ id, admin }: { id: string; admin: boolean }) {
             className={p.descontinuado ? "hidden" : "self-start"}
             onClick={() => setAccion(accion?.tipo === "variante" ? null : { tipo: "variante" })}
           >
-            Agregar variante
+            Agregar variantes
           </Button>
-          {accion?.tipo === "variante" ? <NuevaVariante p={p} todas={variantes} hacer={hacer} /> : null}
+          {accion?.tipo === "variante" ? <NuevasVariantes lista={lista} todas={variantes} hacer={hacer} /> : null}
           <LlevaIdentifica
             valor={p.identifica}
             onChange={(x) => {
@@ -283,31 +287,64 @@ function Guardar({ texto, hacer, tarea }: { texto: string; hacer: Hacer; tarea: 
   );
 }
 
-/** Un equipo disponible, con todos sus IMEI; se le puede sumar otro. */
+/** Un equipo disponible, con todos sus IMEI; se le puede sumar otro o corregirlos. */
 function Equipo({ v, serial, hacer }: { v: Variante; serial: string; hacer: Hacer }) {
-  const [otro, setOtro] = useState<string | null>(null);
+  const [abierto, setAbierto] = useState<"otro" | "corregir" | null>(null);
+  const [numero, setNumero] = useState("");
+  const abrir = (que: "otro" | "corregir") => {
+    setAbierto(que);
+    setNumero(que === "otro" ? "" : verSerial(serial));
+  };
+  const nombre = v.identifica === "ambos" ? "IMEI o serial" : v.identifica === "serial" ? "Serial" : "IMEI";
   return (
     <li className="flex flex-col gap-2 border-b border-hairline py-1.5 last:border-b-0">
-      <span className="flex items-center justify-between gap-2">
+      <span className="flex flex-wrap items-center justify-between gap-x-2">
         {verSerial(serial)}
-        {v.identifica !== "serial" && partesSerial(serial).length < MAX_IMEI_EQUIPO ? (
-          <Button variant="plain" size="sm" onClick={() => setOtro(otro == null ? "" : null)}>
-            {otro == null ? (v.identifica === "ambos" ? "+ IMEI o serial" : "+ Otro IMEI") : "Cancelar"}
+        {abierto ? (
+          <Button variant="plain" size="sm" onClick={() => setAbierto(null)}>
+            Cancelar
           </Button>
-        ) : null}
+        ) : (
+          <span className="flex">
+            {v.identifica !== "serial" && partesSerial(serial).length < MAX_IMEI_EQUIPO ? (
+              <Button variant="plain" size="sm" onClick={() => abrir("otro")}>
+                {v.identifica === "ambos" ? "+ IMEI o serial" : "+ Otro IMEI"}
+              </Button>
+            ) : null}
+            <Button variant="plain" size="sm" onClick={() => abrir("corregir")}>
+              Corregir
+            </Button>
+          </span>
+        )}
       </span>
-      {otro == null ? null : (
+      {abierto ? (
         <>
           <TextField
             className="max-w-none"
-            label={`${v.identifica === "ambos" ? "Otro IMEI o serial" : "Otro IMEI"} del equipo ${verSerial(serial)}`}
+            label={
+              abierto === "otro"
+                ? `${v.identifica === "ambos" ? "Otro IMEI o serial" : "Otro IMEI"} del equipo ${verSerial(serial)}`
+                : `${nombre} correcto`
+            }
+            hint={
+              abierto === "corregir" && partesSerial(serial).length > 1
+                ? "Separa los del mismo equipo con /."
+                : undefined
+            }
             autoComplete="off"
-            value={otro}
-            onChange={(e) => setOtro(e.target.value)}
+            value={numero}
+            onChange={(e) => setNumero(e.target.value)}
           />
-          <Guardar texto="Guardar número" hacer={hacer} tarea={() => pedir(agregarImei(v.id, serial, otro))} />
+          <Guardar
+            texto="Guardar número"
+            hacer={async (tarea) => {
+              await hacer(tarea);
+              setAbierto(null);
+            }}
+            tarea={() => pedir((abierto === "otro" ? agregarImei : corregirSerial)(v.id, serial, numero))}
+          />
         </>
-      )}
+      ) : null}
     </li>
   );
 }
@@ -387,13 +424,20 @@ function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
   );
 }
 
-function Editar({ v, admin, hacer }: { v: Variante; admin: boolean; hacer: Hacer }) {
+function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admin: boolean; hacer: Hacer }) {
+  const { v, admin, hacer } = props;
   const [codigo, setCodigo] = useState(v.codigo);
   const [minimo, setMinimo] = useState(v.minimo);
   const [precio, setPrecio] = useState(v.precio);
   const [activa, setActiva] = useState(v.habilitada);
+  // Sin tocarlos no se envían: el costo es un promedio y las unidades pueden moverse mientras tanto.
+  const [costo, setCosto] = useState<number>();
+  const [cuantas, setCuantas] = useState<number>();
+  const armado = useArmado(props.todas, tiposDe([v, ...props.lista]), v.minimo, v.atributos);
+  const verCosto = costo ?? Math.round(v.costo ?? 0);
   return (
-    <div className={PANEL}>
+    <div className={PANEL} role="group" aria-label="Editar variante">
+      {v.tipo === "producto" ? <ElegirAtributos armado={armado} uno /> : null}
       <TextField
         className="max-w-none"
         label="Código de barras"
@@ -402,16 +446,6 @@ function Editar({ v, admin, hacer }: { v: Variante; admin: boolean; hacer: Hacer
         value={codigo}
         onChange={(e) => setCodigo(e.target.value)}
       />
-      {v.tipo === "producto" ? (
-        <TextField
-          className="max-w-none"
-          label="Avisar cuando queden"
-          placeholder="No avisar"
-          inputMode="numeric"
-          value={minimo ? String(minimo) : ""}
-          onChange={(e) => setMinimo(soloNumero(e.target.value, 4))}
-        />
-      ) : null}
       {admin ? (
         <TextField
           className="max-w-none"
@@ -421,114 +455,151 @@ function Editar({ v, admin, hacer }: { v: Variante; admin: boolean; hacer: Hacer
           onChange={(e) => setPrecio(soloNumero(e.target.value))}
         />
       ) : null}
+      {v.tipo === "producto" ? (
+        <>
+          {admin ? (
+            <TextField
+              className="max-w-none"
+              label="Costo por unidad"
+              placeholder="Sin registrar"
+              hint="Vale para las unidades que hay; las ventas ya hechas no cambian."
+              inputMode="numeric"
+              value={verCosto ? cop(verCosto) : ""}
+              onChange={(e) => setCosto(soloNumero(e.target.value))}
+            />
+          ) : null}
+          <TextField
+            className="max-w-none"
+            label="Avisar cuando queden"
+            placeholder="No avisar"
+            inputMode="numeric"
+            value={minimo ? String(minimo) : ""}
+            onChange={(e) => setMinimo(soloNumero(e.target.value, 4))}
+          />
+          {v.identifica ? (
+            <div className="footnote text-ink-secondary">
+              Los IMEI o seriales se corrigen en «Ver IMEI o seriales»; las unidades cambian con Sumar o Dar de baja.
+            </div>
+          ) : (
+            <>
+              <Cantidad label="Unidades que hay" valor={cuantas ?? v.existencias} onChange={setCuantas} />
+              <div className="footnote text-ink-secondary">
+                Solo para corregir un error: queda en los movimientos. Si llegó mercancía, usa Sumar.
+              </div>
+            </>
+          )}
+        </>
+      ) : null}
       <Toggle checked={activa} onChange={setActiva} label="Se puede vender" />
       <Guardar
         texto="Guardar cambios"
         hacer={hacer}
-        tarea={() => pedir(editarVariante(v.id, { codigo, minimo, precio, activa }))}
+        tarea={async () => {
+          if (armado.exceso) throw new Error(armado.exceso);
+          await pedir(
+            editarVariante(v.id, {
+              atributos: armado.lista[0],
+              codigo,
+              minimo,
+              precio,
+              activa,
+              costo,
+              unidades:
+                cuantas === undefined || cuantas === v.existencias
+                  ? undefined
+                  : { antes: v.existencias, ahora: cuantas },
+            }),
+          );
+        }}
       />
     </div>
   );
 }
 
-function NuevaVariante({ p, todas, hacer }: { p: Variante; todas: Variante[]; hacer: Hacer }) {
-  const [otro, setOtro] = useState({ nombre: "", valor: "" });
-  const conocidos = atributosConocidos(todas);
-  const [atributos, setAtributos] = useState<Record<string, string>>({});
-  const [cantidad, setCantidad] = useState(0);
-  const [seriales, setSeriales] = useState<string[]>([]);
-  const [costo, setCosto] = useState(0);
-  const [precio, setPrecio] = useState(0);
-  /** Con la escritura que ya se usa, para que «negro» no quede aparte de «Negro». */
-  function escritos() {
-    const nombre = limpiarAtributo(otro.nombre);
-    const todos =
-      nombre && otro.valor
-        ? {
-            ...atributos,
-            [yaEsta(
-              conocidos.map((a) => a.nombre),
-              nombre,
-            ) ?? nombre]: otro.valor,
-          }
-        : atributos;
-    return Object.fromEntries(
-      Object.entries(todos).map(([n, x]) => [
-        n,
-        yaEsta(conocidos.find((a) => a.nombre === n)?.valores ?? [], limpiarAtributo(x)) ?? limpiarAtributo(x),
-      ]),
-    );
-  }
+/** Suma variantes eligiendo los valores que ya se usan, como al crear el producto. */
+function NuevasVariantes({ lista, todas, hacer }: { lista: Variante[]; todas: Variante[]; hacer: Hacer }) {
+  const [p] = lista;
+  const { productos } = useStore();
+  const conNombre = lista.filter((v) => v.variante);
+  const armado = useArmado(todas, tiposDe(lista), p.minimo);
+  const [intentado, setIntentado] = useState(false);
+  const elegidas = armado.lista.filter((a) => nombreVariante(a));
+  const existe = (a: Record<string, string>) => lista.some((v) => mismosAtributos(v.atributos, a));
+  const nuevas = elegidas.filter((a) => !existe(a));
+  const repetidas = elegidas.filter(existe);
+  const datos = armado.datos(nuevas);
+  const errores = erroresVariantes(
+    datos.slice(0, MAX_VARIANTES).map((v) => limpiarVariante(v, !!p.identifica)),
+    p.identifica,
+  );
   return (
-    <div className="es-card flex flex-col gap-3 p-4" role="group" aria-label="Variante nueva">
+    <div className="flex flex-col gap-3" role="group" aria-label="Variantes nuevas">
       <div className="callout text-ink-secondary">
-        Llena solo lo que la diferencia de las demás. Si aún no hay unidades, deja la cantidad vacía.
+        Toca lo que tiene la variante nueva. Si eliges varios valores, se crea una por cada combinación.
       </div>
-      {conocidos.map((a, i) => (
-        <div key={a.nombre}>
-          <TextField
-            list={`valores-${i}`}
-            autoComplete="off"
-            className="max-w-none"
-            label={a.nombre}
-            placeholder={a.valores.slice(0, 3).join(", ")}
-            value={atributos[a.nombre] ?? ""}
-            onChange={(e) => setAtributos((x) => ({ ...x, [a.nombre]: e.target.value }))}
+      {conNombre.length ? (
+        <div className="flex flex-col gap-2">
+          <div className="callout">Empezar desde una que ya existe</div>
+          <Chips
+            label="Empezar desde una que ya existe"
+            opciones={conNombre.map((v) => ({ value: v.id, label: v.variante }))}
+            valor={conNombre.find((v) => elegidas.length === 1 && mismosAtributos(v.atributos, elegidas[0]))?.id ?? ""}
+            onElegir={(id) => {
+              const { atributos } = conNombre.find((v) => v.id === id)!;
+              armado.setElegidos((x) =>
+                Object.fromEntries(
+                  [...new Set([...Object.keys(x), ...Object.keys(atributos)])].map((n) => [
+                    n,
+                    atributos[n] ? [atributos[n]] : [],
+                  ]),
+                ),
+              );
+            }}
           />
-          <datalist id={`valores-${i}`}>
-            {a.valores.map((v) => (
-              <option key={v} value={v} />
-            ))}
-          </datalist>
         </div>
-      ))}
-      <div className="grid grid-cols-2 gap-3">
-        <TextField
-          className="max-w-none"
-          label="Otro tipo de variante"
-          placeholder="Material"
-          value={otro.nombre}
-          onChange={(e) => setOtro((x) => ({ ...x, nombre: e.target.value }))}
-        />
-        <TextField
-          className="max-w-none"
-          label="Valor"
-          placeholder="Cuero"
-          value={otro.valor}
-          onChange={(e) => setOtro((x) => ({ ...x, valor: e.target.value }))}
-        />
-      </div>
-      {p.identifica ? (
-        <Seriales lleva={p.identifica} valor={seriales} onChange={setSeriales} />
-      ) : (
-        <Cantidad label="Cuántos hay" valor={cantidad} onChange={setCantidad} />
-      )}
-      <TextField
-        className="max-w-none"
-        label="Precio de venta"
-        placeholder={`El del producto si lo dejas vacío`}
-        inputMode="numeric"
-        value={precio ? cop(precio) : ""}
-        onChange={(e) => setPrecio(soloNumero(e.target.value))}
-      />
-      <CampoCosto valor={costo} onChange={setCosto} />
+      ) : null}
+      <ElegirAtributos armado={armado} />
+      {repetidas.length ? (
+        <div className="callout text-ink-secondary" role="status">
+          Ya existe {repetidas.map((a) => `«${nombreVariante(a)}»`).join(", ")}: no se vuelve a crear.
+          {nuevas.length ? "" : " Cambia o agrega un valor, por ejemplo otro color."}
+        </div>
+      ) : null}
+      {nuevas.length ? (
+        <>
+          <div className="es-caption-label mt-2">¿Hay unidades hoy?</div>
+          <HayUnidades armado={armado} />
+          <FilasVariantes
+            armado={armado}
+            lista={nuevas}
+            identifica={p.identifica}
+            precio={productos.find((x) => x.id === p.productoId)?.precio ?? 0}
+            error={(k) => (intentado ? errores[k] : undefined)}
+          />
+        </>
+      ) : null}
       <Guardar
-        texto="Guardar variante"
+        texto={nuevas.length > 1 ? `Guardar ${nuevas.length} variantes` : "Guardar variante"}
         hacer={hacer}
-        tarea={() =>
-          pedir(
-            agregarVariante(p.productoId, {
-              atributos: escritos(),
-              precio,
-              codigo: "",
-              minimo: p.minimo,
-              cantidad,
-              seriales,
-              costo: costo || null,
-            }),
-          )
-        }
+        tarea={async () => {
+          setIntentado(true);
+          if (armado.exceso) throw new Error(armado.exceso);
+          if (!nuevas.length) throw new Error("Elige qué cambia en la variante nueva, por ejemplo el color.");
+          if (Object.keys(errores).length) throw new Error("Revisa los campos marcados.");
+          await pedir(agregarVariantes(p.productoId, datos));
+        }}
       />
     </div>
   );
+}
+
+/** Los tipos que usa el producto, en el orden en que salen en el nombre de sus variantes. */
+function tiposDe(lista: Variante[]) {
+  const orden = lista.flatMap((v) => {
+    const partes = v.variante.split(" · ");
+    return Object.entries(v.atributos)
+      .sort(([, a], [, b]) => partes.indexOf(a) - partes.indexOf(b))
+      .map(([nombre]) => nombre);
+  });
+  return [...new Set(orden)];
 }

@@ -118,10 +118,14 @@ export async function iniciarSesion(usuario: string, clave: string, recordar: bo
 export async function cerrarSesion() {
   borrarBorrador(); // datos de clientes a medio llenar no quedan en el equipo
   cambios++;
-  publicar({ usuario: null, ...VACIO });
-  await servidor.salir();
-  // Next conserva ocultas las páginas visitadas: al recargar, la siguiente persona no ve datos de esta cuenta.
-  window.location.replace("/login");
+  // Sin `listo` la pantalla queda en «Cargando…»: si el login saliera ya, la recarga borraría lo que se escriba en él.
+  publicar({ listo: false, usuario: null, ...VACIO });
+  try {
+    await servidor.salir();
+  } finally {
+    // Next conserva ocultas las páginas visitadas: al recargar, la siguiente persona no ve datos de esta cuenta.
+    window.location.replace("/login");
+  }
 }
 
 export function useSesion(): { listo: boolean; usuario: Usuario | null } {

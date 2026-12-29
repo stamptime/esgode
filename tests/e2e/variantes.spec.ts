@@ -69,8 +69,10 @@ test("los valores y tipos de variante propios se reúsan en otros productos", as
   const admin = await entrar(browser, "admin");
   admin.setDefaultTimeout(8000);
   const agregar = async (campo: string, texto: string) => {
-    await admin.getByLabel(campo, { exact: true }).fill(texto);
-    await admin.getByLabel(campo, { exact: true }).press("Enter");
+    // Por rol: la pantalla anterior sigue montada, oculta.
+    const donde = admin.getByRole("textbox", { name: campo, exact: true });
+    await donde.fill(texto);
+    await donde.press("Enter");
   };
   const empezar = async (nombre: string) => {
     await admin.goto("/inventario/nuevo");
@@ -101,13 +103,43 @@ test("los valores y tipos de variante propios se reúsan en otros productos", as
   await guardar();
 
   // También al agregarle una variante a uno que ya existe, y para filtrar.
-  await admin.getByRole("button", { name: "Agregar variante" }).click();
-  const nueva = admin.getByRole("group", { name: "Variante nueva" });
-  await nueva.getByLabel("Material", { exact: true }).fill("cuero");
-  await nueva.getByLabel("Otro tipo de variante").fill("Talla");
-  await nueva.getByLabel("Valor", { exact: true }).fill("Grande");
+  await admin.getByRole("button", { name: "Agregar variantes" }).click();
+  const nueva = admin.getByRole("group", { name: "Variantes nuevas" });
+  // Parte de la que hay: la misma no se repite, y con dos colores más salen dos nuevas.
+  await nueva.getByRole("radio", { name: "Burgundy · Cuero" }).click();
+  await expect(nueva.getByText(/Ya existe «Burgundy · Cuero»/)).toBeVisible();
+  await nueva.getByRole("checkbox", { name: "Negro", exact: true }).click();
+  await nueva.getByRole("checkbox", { name: "Azul", exact: true }).click();
+  await nueva.getByRole("radio", { name: /^Ya hay unidades/ }).click();
+  await nueva.getByRole("group", { name: "Negro · Cuero" }).getByLabel("Cantidad", { exact: true }).fill("4");
+  await nueva.getByRole("button", { name: "Guardar 2 variantes" }).click();
+  await expect(admin.getByRole("region", { name: /Azul · Cuero$/ })).toBeVisible();
+  await expect(admin.getByText("3 variantes · 4 unidades en total")).toBeVisible();
+
+  // Con un tipo nuevo escrito ahí mismo.
+  await admin.getByRole("button", { name: "Agregar variantes" }).click();
+  await nueva.getByRole("checkbox", { name: "Cuero" }).click();
+  await agregar("Otro tipo de variante", "Talla");
+  await agregar("Otro valor de talla", "Grande");
   await nueva.getByRole("button", { name: "Guardar variante" }).click();
   await expect(admin.getByRole("region", { name: /Cuero · Grande$/ })).toBeVisible();
+
+  // De una variante se edita todo: valores, precio, costo y unidades.
+  const azul = admin.getByRole("region", { name: /Azul · Cuero$/ });
+  await azul.getByRole("button", { name: "Editar" }).click();
+  await azul.getByRole("radio", { name: "Negro", exact: true }).click();
+  await azul.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(azul.getByText("«Negro · Cuero» ya existe en este producto.")).toBeVisible();
+  await azul.getByRole("radio", { name: "Blanco", exact: true }).click();
+  await azul.getByRole("textbox", { name: "Precio de venta" }).fill("45000");
+  await azul.getByRole("textbox", { name: "Costo por unidad" }).fill("20000");
+  await azul.getByLabel("Unidades que hay", { exact: true }).fill("7");
+  await azul.getByRole("button", { name: "Guardar cambios" }).click();
+  const blanco = admin.getByRole("region", { name: /Blanco · Cuero$/ });
+  await expect(blanco).toContainText("Costo promedio: $ 20.000");
+  await expect(blanco).toContainText("$ 45.000");
+  await expect(admin.getByText(/unidades en total/)).toContainText("11 unidades");
+  await expect(admin.getByText(/Corrección al editar/)).toBeVisible();
   await admin.goto("/inventario");
   await admin.getByRole("button", { name: /^Filtrar por variante/ }).click();
   const filtros = admin.getByRole("region", { name: "Filtrar variantes" });

@@ -5,10 +5,12 @@ import { randomUUID } from "node:crypto";
 import {
   IDENTIFICAS,
   MAX_CANTIDAD,
+  MAX_VARIANTES,
   diferenciaConteo,
   errorSerial,
   errorSeriales,
   erroresProducto,
+  erroresVariantes,
   limpiarCodigo,
   limpiarCosto,
   limpiarProducto,
@@ -16,6 +18,7 @@ import {
   limpiarSeriales,
   limpiarVariante,
   mismoEquipo,
+  mismosAtributos,
   nombreVariante,
   partesSerial,
   verSerial,
@@ -213,43 +216,107 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
   );
 }
 
-export async function agregarVariante(productoId: string, datos: VarianteNueva): Hecho {
+export async function agregarVariantes(productoId: string, datos: VarianteNueva[]): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
       const [p] =
         await sql`select id, identifica, descontinuado from productos where id = ${String(productoId)} and tipo = 'producto'`;
       if (!p) throw new Invalido("Ese producto ya no existe. Recarga la página.");
       if (p.descontinuado) throw new Invalido("Este producto está descontinuado: no se le agregan variantes.");
-      const v = limpiarVariante(datos, !!p.identifica);
-      if (!nombreVariante(v.atributos))
-        throw new Invalido("Escribe qué cambia en esta variante, por ejemplo el color.");
-      const malo = errorSeriales(v.seriales, p.identifica);
+      if (!Array.isArray(datos) || !datos.length) throw new Invalido("Elige al menos una variante nueva.");
+      if (datos.length > MAX_VARIANTES) throw new Invalido(`Agrega hasta ${MAX_VARIANTES} variantes a la vez.`);
+      const nuevas = datos.map((v) => limpiarVariante(v, !!p.identifica));
+      if (nuevas.some((v) => !nombreVariante(v.atributos)))
+        throw new Invalido("Elige qué cambia en la variante, por ejemplo el color.");
+      const [malo] = Object.values(erroresVariantes(nuevas, p.identifica));
       if (malo) throw new Invalido(malo);
-      const repetida =
-        await sql`select 1 from variantes where producto_id = ${p.id} and nombre = ${nombreVariante(v.atributos)}`;
-      if (repetida.length) throw new Invalido("Esa variante ya existe en este producto.");
-      await exigirNuevos(v.seriales);
-      await sql.transaction(varianteSql(p.id, v, `variante:${randomUUID()}`, u));
+      const hay = await sql`select atributos from variantes where producto_id = ${p.id}`;
+      const repetida = nuevas.find((v) => hay.some((x) => mismosAtributos(x.atributos, v.atributos)));
+      if (repetida) throw new Invalido(`«${nombreVariante(repetida.atributos)}» ya existe en este producto.`);
+      await exigirNuevos(nuevas.flatMap((v) => v.seriales));
+      const operacion = `variante:${randomUUID()}`;
+      await sql.transaction(nuevas.flatMap((v) => varianteSql(p.id, v, operacion, u)));
       return { id: String(p.id) };
     }),
   );
 }
 
-/** El precio de un producto que ya existe solo lo cambia administración. En 0 queda el del producto. */
+/**
+ * Cambia los datos de una variante; lo que no llega queda igual. Precio y costo solo los cambia administración
+ * (precio en 0: el del producto). Corregir las unidades deja su movimiento, como un conteo.
+ */
 export async function editarVariante(
   id: string,
-  datos: { codigo: string; minimo: number; precio: number; activa: boolean },
+  datos: {
+    atributos?: Record<string, string>;
+    codigo: string;
+    minimo: number;
+    precio: number;
+    activa: boolean;
+    costo?: number;
+    unidades?: { antes: number; ahora: number };
+  },
 ): Hecho {
   return conSesion(INVENTARIO, (u) =>
     guardando(async () => {
+      const admin = u.rol === "admin";
+      const [v] = await sql`select v.id, v.nombre, v.atributos, v.existencias, v.producto_id, p.tipo, p.identifica
+        from variantes v join productos p on p.id = v.producto_id where v.id = ${String(id)}`;
+      if (!v) throw new Invalido("Esa variante ya no existe. Recarga la página.");
       const precio = Math.round(Number(datos?.precio)) || 0;
       if (!(precio >= 0 && precio <= 999_999_999)) throw new Invalido("Escribe el precio de venta en pesos.");
       const minimo = Math.min(Math.max(Math.round(Number(datos?.minimo)) || 0, 0), MAX_CANTIDAD);
-      const filas = await sql`
-        update variantes v set codigo = ${limpiarCodigo(datos?.codigo)}, minimo = ${minimo}, activa = ${datos?.activa === true},
-          precio = case when ${u.rol === "admin"}::boolean then nullif(nullif(${precio}::bigint, 0), p.precio) else v.precio end
-        from productos p where p.id = v.producto_id and v.id = ${String(id)} returning v.id`;
-      if (!filas.length) throw new Invalido("Esa variante ya no existe. Recarga la página.");
+
+      let { nombre, atributos } = v;
+      if (datos?.atributos && v.tipo === "producto") {
+        const nuevos = limpiarVariante({ atributos: datos.atributos } as VarianteNueva, false).atributos;
+        if (!mismosAtributos(nuevos, atributos)) {
+          [nombre, atributos] = [nombreVariante(nuevos), nuevos];
+          const otras =
+            await sql`select atributos from variantes where producto_id = ${v.producto_id} and id <> ${v.id}`;
+          if (otras.length && !nombre)
+            throw new Invalido("Elige qué la diferencia de las otras, por ejemplo el color.");
+          if (otras.some((x) => mismosAtributos(x.atributos, nuevos)))
+            throw new Invalido(`«${nombre}» ya existe en este producto.`);
+        }
+      }
+      const costo = admin && datos?.costo != null ? limpiarCosto(datos.costo) : undefined;
+      const corrige = v.tipo === "producto" && !v.identifica && datos?.unidades;
+      const ahora = corrige ? Math.round(Number(corrige.ahora)) : 0;
+      const cambio = corrige ? ahora - v.existencias : 0;
+      if (corrige) {
+        if (!(ahora >= 0 && ahora <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántas unidades hay.");
+        if (corrige.antes !== v.existencias)
+          throw new Invalido(
+            `Las unidades cambiaron mientras editabas: ahora hay ${v.existencias}. Recarga la página.`,
+          );
+      }
+      const hechos = await sql.transaction([
+        ...(costo === undefined
+          ? []
+          : [
+              sql`update variantes set costo = ${costo} where id = ${v.id}`,
+              sql`update unidades set costo = ${costo} where variante_id = ${v.id} and estado = 'disponible'`,
+            ]),
+        sql`update variantes v set nombre = ${nombre}, atributos = ${JSON.stringify(atributos)}::jsonb,
+            codigo = ${limpiarCodigo(datos?.codigo)}, minimo = ${minimo}, activa = ${datos?.activa === true},
+            precio = case when ${admin}::boolean then nullif(nullif(${precio}::bigint, 0), p.precio) else v.precio end
+          from productos p where p.id = v.producto_id and v.id = ${v.id}`,
+        // Solo si nadie las movió entre tanto: así un reintento tampoco corrige dos veces.
+        ...(cambio
+          ? [
+              sql`with v as (update variantes set existencias = ${ahora}::int
+                  where id = ${v.id} and existencias = ${v.existencias}::int returning id, costo)
+                insert into movimientos (id, variante_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
+                select ${randomUUID()}, id, 'conteo', ${cambio}::int, costo, 'Corrección al editar',
+                  ${`correccion:${randomUUID()}`}, ${u.nombre}, ${u.id} from v returning id`,
+            ]
+          : []),
+      ]);
+      if (cambio && !hechos.at(-1)!.length)
+        throw new Invalido(
+          "Los datos se guardaron, pero las unidades cambiaron entre tanto. Recarga la página y revisa.",
+        );
       return { id: String(id) };
     }),
   );
@@ -354,6 +421,24 @@ export async function darDeBaja(
 }
 
 /** Agrega otro IMEI a un equipo que ya está en el inventario; sigue siendo una sola unidad. */
+/** Corrige los IMEI o seriales de un equipo disponible, por ejemplo uno mal escrito. */
+export async function corregirSerial(varianteId: string, serial: string, nuevo: string): Hecho {
+  return conSesion(INVENTARIO, () =>
+    guardando(async () => {
+      const limpio = limpiarSerial(nuevo);
+      const [p] = await sql`select p.identifica from productos p join variantes v on v.producto_id = p.id
+        where v.id = ${String(varianteId)}`;
+      const malo = errorSerial(limpio, p?.identifica);
+      if (malo) throw new Invalido(malo);
+      const antes = partesSerial(String(serial));
+      await exigirNuevos(partesSerial(limpio).filter((x) => !antes.includes(x)));
+      const filas = await sql`update unidades set serial = ${limpio}
+        where variante_id = ${String(varianteId)} and serial = ${String(serial)} and estado = 'disponible' returning id`;
+      if (!filas.length) throw new Invalido("Ese equipo ya no está disponible. Recarga la página.");
+      return { id: String(varianteId) };
+    }),
+  );
+}
 export async function agregarImei(varianteId: string, serial: string, otro: string): Hecho {
   return conSesion(INVENTARIO, () =>
     guardando(async () => {

@@ -14,6 +14,7 @@ import {
   salidasDeVenta,
   atributosConocidos,
   cumpleAtributos,
+  mismosAtributos,
   separarSeriales,
   textoSeriales,
   valoresDe,
@@ -206,6 +207,10 @@ describe("filtro por variante", () => {
     expect(de("Color")?.at(-1)).toBe("Burgundy");
     expect(de("Color")?.filter((x) => x.toLowerCase() === "negro")).toEqual(["Negro"]);
     expect(de("Material")).toEqual(["Cuero"]);
+  });
+  it("reconoce la misma variante aunque cambie el orden o la escritura", () => {
+    expect(mismosAtributos({ Color: "Negro", Estado: "Usado" }, { Estado: "usado", Color: "negro" })).toBe(true);
+    expect(mismosAtributos({ Color: "Negro" }, { Color: "Negro", Estado: "Usado" })).toBe(false);
   });
   it("suma valores del mismo atributo y cruza los distintos", () => {
     const cuantas = (e: Record<string, string[]>) => lista.filter((v) => cumpleAtributos(v, e)).length;
