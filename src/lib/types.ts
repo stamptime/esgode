@@ -31,11 +31,12 @@ export interface Invitacion {
 export interface Categoria {
   id: string;
   nombre: string;
+  padreId?: string | null; // la categoría que la contiene; sin ella, es principal
 }
 
 export interface Marca {
   id: string;
-  categoriaId: string;
+  categoriaIds: string[];
   nombre: string;
 }
 
@@ -46,7 +47,7 @@ export interface Financiera {
 
 export interface Producto {
   id: string;
-  categoriaId: string;
+  categoriaIds: string[]; // la primera es la principal
   marcaId: string;
   nombre: string;
   precio: number; // pesos, sin decimales
@@ -71,7 +72,7 @@ export interface Variante {
   variante: string; // "256 GB · Negro" · "" si solo hay una
   sku: string; // "ESG-00012"
   codigo: string; // código de barras
-  categoriaId: string;
+  categoriaIds: string[];
   precio: number;
   garantia: number;
   minimo: number; // avisa al llegar a esta cantidad; 0 no avisa
@@ -108,6 +109,7 @@ export interface ProductoNuevo {
   tipo: TipoProducto;
   nombre: string;
   categoria: string;
+  tambienEn?: string[]; // ids de otras categorías donde también va
   marca: string;
   precio: number;
   garantia: number;

@@ -3,6 +3,7 @@ import {
   COPIAS,
   capitalDe,
   categoriaEquipo,
+  categoriaEquipoDe,
   codigoContrato,
   copiaInfo,
   erroresContrato,
@@ -203,5 +204,15 @@ describe("limpieza de lo que llega del formulario", () => {
   it("conserva ELEX y la periodicidad elegida", () => {
     const d = limpiarContrato(nuevo({ acreedor: "elex", periodo: "quincenal", conIntereses: true, tasa: 1.75 }));
     expect([d.acreedor, d.periodo, d.tasa]).toEqual(["elex", "quincenal", 1.75]);
+  });
+});
+
+describe("tipo de equipo con categorías dentro de otras", () => {
+  it("manda la subcategoría y, si no dice nada, la que la contiene", () => {
+    expect(categoriaEquipoDe(["Tecnología", "Tablets"], "Galaxy S9")).toBe("tablet");
+    expect(categoriaEquipoDe(["Tecnología", "Portátiles"], "Lenovo Slim 3")).toBe("portatil");
+    expect(categoriaEquipoDe(["Tecnología", "Consolas"], "Slim 1 TB")).toBe("otro");
+    expect(categoriaEquipoDe(["Tecnología", "Samsung"], "Galaxy A55")).toBe("celular");
+    expect(categoriaEquipoDe(["Accesorios", "Forros"], "Forro A55")).toBe("otro");
   });
 });

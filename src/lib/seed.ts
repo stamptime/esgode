@@ -11,13 +11,11 @@ export const CATEGORIAS: Categoria[] = [
 ];
 
 export const MARCAS: Marca[] = [
-  { id: "cel-samsung", categoriaId: "cel", nombre: "Samsung" },
-  { id: "cel-apple", categoriaId: "cel", nombre: "Apple" },
-  { id: "cel-xiaomi", categoriaId: "cel", nombre: "Xiaomi" },
-  { id: "cel-moto", categoriaId: "cel", nombre: "Motorola" },
-  { id: "tab-samsung", categoriaId: "tab", nombre: "Samsung" },
-  { id: "tab-apple", categoriaId: "tab", nombre: "Apple" },
-  { id: "tab-lenovo", categoriaId: "tab", nombre: "Lenovo" },
+  { id: "samsung", categoriaIds: ["cel", "tab"], nombre: "Samsung" },
+  { id: "apple", categoriaIds: ["cel", "tab"], nombre: "Apple" },
+  { id: "xiaomi", categoriaIds: ["cel"], nombre: "Xiaomi" },
+  { id: "moto", categoriaIds: ["cel"], nombre: "Motorola" },
+  { id: "lenovo", categoriaIds: ["tab"], nombre: "Lenovo" },
 ];
 
 export const FINANCIERAS: Financiera[] = [
@@ -29,25 +27,25 @@ export const FINANCIERAS: Financiera[] = [
 export const PRODUCTOS: Omit<Producto, "garantia" | "tipo">[] = [
   {
     id: "p-a55",
-    categoriaId: "cel",
-    marcaId: "cel-samsung",
+    categoriaIds: ["cel"],
+    marcaId: "samsung",
     nombre: "Galaxy A55 256 GB",
     precio: 1899900,
     activo: true,
   },
-  { id: "p-ip15", categoriaId: "cel", marcaId: "cel-apple", nombre: "iPhone 15 128 GB", precio: 3499900, activo: true },
+  { id: "p-ip15", categoriaIds: ["cel"], marcaId: "apple", nombre: "iPhone 15 128 GB", precio: 3499900, activo: true },
   {
     id: "p-rn13",
-    categoriaId: "cel",
-    marcaId: "cel-xiaomi",
+    categoriaIds: ["cel"],
+    marcaId: "xiaomi",
     nombre: "Redmi Note 13 256 GB",
     precio: 899900,
     activo: true,
   },
   {
     id: "p-tab-s9fe",
-    categoriaId: "tab",
-    marcaId: "tab-samsung",
+    categoriaIds: ["tab"],
+    marcaId: "samsung",
     nombre: "Galaxy Tab S9 FE",
     precio: 1799900,
     activo: true,
@@ -58,6 +56,7 @@ const SEMILLA_EN = "2026-10-10T08:14:00-05:00";
 const SEMILLA_POR = "Esmer Gómez";
 
 function tasa(
+  categoriaId: string,
   marcaId: string,
   financieraId: string,
   valor: number,
@@ -67,8 +66,8 @@ function tasa(
   tipo: TipoTasa = "mensual",
 ): Tasa {
   return {
-    id: `${marcaId}-${financieraId}`,
-    categoriaId: marcaId.split("-")[0],
+    id: `${categoriaId}-${marcaId}-${financieraId}`,
+    categoriaId,
     marcaId,
     financieraId,
     tipo,
@@ -82,16 +81,16 @@ function tasa(
 }
 
 export const TASAS_SEMILLA: Tasa[] = [
-  tasa("cel-samsung", "cf", 2.1, [6, 12, 18, 24], 10),
-  tasa("cel-samsung", "pf", 1.8, [12, 24, 36], 20),
-  tasa("cel-samsung", "fc", 2.4, [6, 12], 0),
-  tasa("cel-apple", "cf", 1.9, [12, 18, 24], 20),
-  tasa("cel-apple", "pf", 1.7, [12, 24, 36], 30),
-  tasa("cel-xiaomi", "cf", 2.3, [6, 12, 18], 10),
-  tasa("cel-xiaomi", "fc", 2.6, [6, 12], 0),
-  tasa("cel-moto", "fc", 2.5, [6, 12], 0, false),
-  tasa("tab-samsung", "cf", 2.0, [6, 12, 18, 24], 10),
-  tasa("tab-samsung", "pf", 1.8, [12, 24], 20),
-  tasa("tab-apple", "cf", 1.9, [12, 18, 24], 20),
-  tasa("tab-lenovo", "fc", 2.4, [6, 12], 0),
+  tasa("cel", "samsung", "cf", 2.1, [6, 12, 18, 24], 10),
+  tasa("cel", "samsung", "pf", 1.8, [12, 24, 36], 20),
+  tasa("cel", "samsung", "fc", 2.4, [6, 12], 0),
+  tasa("cel", "apple", "cf", 1.9, [12, 18, 24], 20),
+  tasa("cel", "apple", "pf", 1.7, [12, 24, 36], 30),
+  tasa("cel", "xiaomi", "cf", 2.3, [6, 12, 18], 10),
+  tasa("cel", "xiaomi", "fc", 2.6, [6, 12], 0),
+  tasa("cel", "moto", "fc", 2.5, [6, 12], 0, false),
+  tasa("tab", "samsung", "cf", 2.0, [6, 12, 18, 24], 10),
+  tasa("tab", "samsung", "pf", 1.8, [12, 24], 20),
+  tasa("tab", "apple", "cf", 1.9, [12, 18, 24], 20),
+  tasa("tab", "lenovo", "fc", 2.4, [6, 12], 0),
 ];

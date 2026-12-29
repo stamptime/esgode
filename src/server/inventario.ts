@@ -1,5 +1,6 @@
 "use server";
 
+import { categoriasSql, cubrirMarcasSql, marcasSql, nuevosSql, otrasCategoriasSql, productosSql } from "./catalogo";
 import { randomUUID } from "node:crypto";
 import {
   IDENTIFICAS,
@@ -165,14 +166,9 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
       const [error] = Object.values(erroresProducto(p));
       if (error) throw new Invalido(error);
       await exigirNuevos(p.variantes.flatMap((v) => v.seriales));
-      const [categorias, marcas, productos] = await sql.transaction(
-        [
-          sql`select id, nombre from categorias order by orden`,
-          sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
-          sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre from productos order by orden`,
-        ],
-        { readOnly: true },
-      );
+      const [categorias, marcas, productos] = await sql.transaction([categoriasSql(), marcasSql(), productosSql()], {
+        readOnly: true,
+      });
       const { nuevos } = resolverCatalogo(
         [
           {
@@ -201,12 +197,11 @@ export async function crearProductoInventario(datos: ProductoNuevo): Hecho {
       }
       const operacion = `producto:${nuevo.id}`;
       await sql.transaction([
-        ...nuevos.categorias.map((c) => sql`insert into categorias (id, nombre) values (${c.id}, ${c.nombre})`),
-        ...nuevos.marcas.map(
-          (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
-        ),
+        ...nuevosSql(nuevos),
         sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, tipo, identifica)
-          values (${nuevo.id}, ${nuevo.categoriaId}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.identifica})`,
+          values (${nuevo.id}, ${nuevo.categoriaIds[0]}, ${nuevo.marcaId}, ${nuevo.nombre}, ${p.precio}, ${p.garantia}, ${p.tipo}, ${p.identifica})`,
+        otrasCategoriasSql(nuevo.id, p.tambienEn ?? []),
+        cubrirMarcasSql(),
         ...p.variantes.flatMap((v) => varianteSql(nuevo.id, v, operacion, u)),
         ...p.componentes.map(
           (c) =>

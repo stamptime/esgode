@@ -115,7 +115,10 @@ export function Inspector({
     enviar(async () => {
       // Al editar, el inspector se reinicia solo con los valores guardados.
       if (tasa) return void (await actualizarTasa(tasa.id, datos));
-      const id = await crearTasa({ marcaId: b.marcaId, financieraId: b.financieraId }, datos);
+      const id = await crearTasa(
+        { categoriaId: categoria.id, marcaId: b.marcaId, financieraId: b.financieraId },
+        datos,
+      );
       if (id) onCreada?.(id);
     });
   }

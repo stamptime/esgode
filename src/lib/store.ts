@@ -139,25 +139,29 @@ async function escribir(pedido: Promise<Resultado>): Promise<string | undefined>
   return r.id;
 }
 
-export const crearCategoria = (nombre: string) => escribir(servidor.crearCategoria(nombre));
-export const actualizarCategoria = (id: string, nombre: string) => escribir(servidor.actualizarCategoria(id, nombre));
+export const crearCategorias = (nombres: string[], padreId: string | null) =>
+  escribir(servidor.crearCategorias(nombres, padreId));
+export const actualizarCategoria = (id: string, nombre: string, padreId: string | null) =>
+  escribir(servidor.actualizarCategoria(id, nombre, padreId));
 export const eliminarCategoria = (id: string) => escribir(servidor.eliminarCategoria(id));
 
-export const crearMarca = (categoriaId: string, nombre: string) => escribir(servidor.crearMarca(categoriaId, nombre));
-export const actualizarMarca = (id: string, nombre: string) => escribir(servidor.actualizarMarca(id, nombre));
+export const crearMarca = (categoriaIds: string[], nombre: string) =>
+  escribir(servidor.crearMarca(categoriaIds, nombre));
+export const actualizarMarca = (id: string, nombre: string, categoriaIds: string[]) =>
+  escribir(servidor.actualizarMarca(id, nombre, categoriaIds));
 export const eliminarMarca = (id: string) => escribir(servidor.eliminarMarca(id));
 
 export const crearFinanciera = (nombre: string) => escribir(servidor.crearFinanciera(nombre));
 export const actualizarFinanciera = (id: string, nombre: string) => escribir(servidor.actualizarFinanciera(id, nombre));
 export const eliminarFinanciera = (id: string) => escribir(servidor.eliminarFinanciera(id));
 
-type ProductoEditable = Omit<Producto, "id" | "categoriaId" | "tipo">;
+type ProductoEditable = Omit<Producto, "id" | "tipo">;
 export const crearProducto = (datos: ProductoEditable) => escribir(servidor.crearProducto(datos));
 export const actualizarProducto = (id: string, datos: ProductoEditable) =>
   escribir(servidor.actualizarProducto(id, datos));
 export const eliminarProducto = (id: string) => escribir(servidor.eliminarProducto(id));
 
-export const crearTasa = (clave: Pick<Tasa, "marcaId" | "financieraId">, datos: TasaEditable) =>
+export const crearTasa = (clave: Pick<Tasa, "categoriaId" | "marcaId" | "financieraId">, datos: TasaEditable) =>
   escribir(servidor.crearTasa(clave, datos));
 export const actualizarTasa = (id: string, datos: TasaEditable) => escribir(servidor.actualizarTasa(id, datos));
 export const eliminarTasa = (id: string) => escribir(servidor.eliminarTasa(id));

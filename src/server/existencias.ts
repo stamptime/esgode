@@ -10,7 +10,8 @@ import { sql } from "./db";
 export async function leerVariantes(conCosto: boolean): Promise<Variante[]> {
   const filas = await sql`
     select v.id, p.id as "productoId", p.tipo, p.identifica, m.nombre as marca, p.nombre, v.nombre as variante,
-      'ESG-' || lpad(v.numero::text, 5, '0') as sku, v.codigo, p.categoria_id as "categoriaId",
+      'ESG-' || lpad(v.numero::text, 5, '0') as sku, v.codigo, p.categoria_id || array(select x.categoria_id from producto_categorias x
+        where x.producto_id = p.id and x.categoria_id <> p.categoria_id) as "categoriaIds",
       coalesce(v.precio, p.precio)::float8 as precio, p.garantia, v.minimo, v.existencias, v.costo::float8 as costo,
       p.activo and v.activa as activa,
       coalesce((select json_agg(u.serial order by u.creado_en, u.serial) from unidades u

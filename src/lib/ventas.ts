@@ -1,3 +1,4 @@
+import { SEPARADOR, ancestros } from "./categorias";
 import { ACREEDORES, ELEX, ACREEDOR } from "./contratos";
 import { cop, fecha } from "./formato";
 import { IDENTIFICAS, errorSerial, limpiarSerial, partesSerial } from "./inventario";
@@ -231,7 +232,7 @@ export function limpiarVenta(v: VentaNueva): VentaNueva {
       identifica: IDENTIFICAS.find((x) => x && x === l?.identifica),
       // Los vacíos se conservan para que los errores apunten al campo correcto; no se guardan.
       imeis: (Array.isArray(l?.imeis) ? l.imeis : []).slice(0, MAX_IMEIS).map(limpiarSerial),
-      categoria: texto(l?.categoria, 80),
+      categoria: texto(l?.categoria, 400),
       marca: texto(l?.marca, 80),
       garantia: entero(l?.garantia, 999),
       cantidad: entero(l?.cantidad, 9999),
@@ -253,7 +254,7 @@ const clave = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCa
 export interface Catalogo {
   categorias: Categoria[];
   marcas: Marca[];
-  productos: Pick<Producto, "id" | "categoriaId" | "marcaId" | "nombre">[];
+  productos: Pick<Producto, "id" | "categoriaIds" | "marcaId" | "nombre">[];
 }
 
 /**
@@ -267,29 +268,60 @@ export function resolverCatalogo(lineas: VentaNueva["lineas"], catalogo: Catalog
     marcas: [] as Marca[],
     productos: [] as (Catalogo["productos"][number] & { precio: number; garantia: number })[],
   };
+  const todas = () => [...catalogo.categorias, ...nuevos.categorias];
+  /** Por nombre o por ruta («Tecnología › Celulares»); crea lo que falte. */
+  function ubicarCategoria(texto: string): string {
+    const partes = texto
+      .split(SEPARADOR)
+      .map((x) => x.trim().slice(0, 80))
+      .filter(Boolean);
+    const llamadas = todas().filter((x) => clave(x.nombre) === clave(texto));
+    const directa = llamadas.find((x) => !x.padreId) ?? llamadas[0];
+    if (directa) return directa.id;
+    let padreId: string | null = null;
+    for (const nombre of partes.length ? partes : [texto]) {
+      const dentro: string | null = padreId;
+      let c: Categoria | undefined = todas().find(
+        (x) => (x.padreId ?? null) === dentro && clave(x.nombre) === clave(nombre),
+      );
+      if (!c) nuevos.categorias.push((c = { id: nuevoId(), nombre, padreId: dentro }));
+      padreId = c.id;
+    }
+    return padreId!;
+  }
   const guardadas = lineas.map(({ categoria, marca, ...l }): LineaVenta => {
     const linea = { ...l, imeis: l.imeis.filter(Boolean) };
     if (l.productoId) return linea;
 
-    let c = [...catalogo.categorias, ...nuevos.categorias].find((x) => clave(x.nombre) === clave(categoria));
-    if (!c) nuevos.categorias.push((c = { id: nuevoId(), nombre: categoria }));
-    const categoriaId = c.id;
+    const categoriaId = ubicarCategoria(categoria);
+    const ruta = ancestros(todas(), categoriaId).map((c) => c.id);
 
     const nombreMarca = marca || MARCA_GENERICA;
-    let m = [...catalogo.marcas, ...nuevos.marcas].find(
-      (x) => x.categoriaId === categoriaId && clave(x.nombre) === clave(nombreMarca),
-    );
-    if (!m) nuevos.marcas.push((m = { id: nuevoId(), categoriaId, nombre: nombreMarca }));
+    // La marca es una sola en todo el catálogo, aunque se use en otra categoría.
+    let m = [...catalogo.marcas, ...nuevos.marcas].find((x) => clave(x.nombre) === clave(nombreMarca));
+    if (!m) nuevos.marcas.push((m = { id: nuevoId(), categoriaIds: [ruta[0]], nombre: nombreMarca }));
     const marcaId = m.id;
 
     // «Apple Cargador» con marca Apple queda como «Cargador»: el catálogo muestra la marca aparte.
     const conMarca = clave(l.descripcion).startsWith(clave(nombreMarca) + " ");
     const nombre = ((conMarca && l.descripcion.slice(nombreMarca.length).trim()) || l.descripcion).slice(0, 80);
-    let p = [...catalogo.productos, ...nuevos.productos].find(
-      (x) => x.marcaId === marcaId && clave(x.nombre) === clave(nombre),
+    // El mismo nombre en dos subcategorías hermanas («Forro» de celular y de tablet) son dos productos.
+    const iguales = [...catalogo.productos, ...nuevos.productos].filter(
+      (x) =>
+        x.marcaId === marcaId &&
+        clave(x.nombre) === clave(nombre) &&
+        x.categoriaIds.some((id) => ruta.includes(id) || ancestros(todas(), id).some((a) => a.id === categoriaId)),
     );
+    let p = iguales.find((x) => x.categoriaIds.includes(categoriaId)) ?? iguales[0];
     if (!p) {
-      const nuevo = { id: nuevoId(), categoriaId, marcaId, nombre, precio: l.precio, garantia: l.garantia };
+      const nuevo = {
+        id: nuevoId(),
+        categoriaIds: [categoriaId],
+        marcaId,
+        nombre,
+        precio: l.precio,
+        garantia: l.garantia,
+      };
       nuevos.productos.push(nuevo);
       p = nuevo;
     }

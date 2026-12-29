@@ -1,5 +1,6 @@
 "use server";
 
+import { categoriasSql, cubrirMarcasSql, marcasSql, nuevosSql, productosSql } from "./catalogo";
 import { randomUUID } from "node:crypto";
 import type { Usuario, Variante, Venta, VentaNueva } from "@/lib/types";
 import {
@@ -105,14 +106,9 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
     const { total } = totalesVenta(v.lineas);
     const { nacimiento, ...cliente } = v.cliente; // la fecha queda solo en la base de clientes
     const clave = claveDocumento(cliente.documento);
-    const [categorias, marcas, productos] = await sql.transaction(
-      [
-        sql`select id, nombre from categorias order by orden`,
-        sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
-        sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre from productos order by orden`,
-      ],
-      { readOnly: true },
-    );
+    const [categorias, marcas, productos] = await sql.transaction([categoriasSql(), marcasSql(), productosSql()], {
+      readOnly: true,
+    });
     const { lineas, nuevos } = resolverCatalogo(v.lineas, { categorias, marcas, productos } as Catalogo, randomUUID);
     // Un producto recién creado estrena su variante; con IMEI, queda como equipo que se controla uno por uno.
     const variantes = new Map((await leerVariantes(false)).map((x) => [x.id, x]));
@@ -146,15 +142,13 @@ export async function crearVenta(id: string, datos: VentaNueva): Promise<Respues
         // El año es el de Colombia: el servidor corre en UTC.
         // Los productos nuevos y la venta se guardan juntos, o ninguno.
         await sql.transaction([
-          ...nuevos.categorias.map((c) => sql`insert into categorias (id, nombre) values (${c.id}, ${c.nombre})`),
-          ...nuevos.marcas.map(
-            (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
-          ),
+          ...nuevosSql(nuevos),
           ...nuevos.productos.map(
             (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, garantia, identifica)
-              values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia},
+              values (${p.id}, ${p.categoriaIds[0]}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.garantia},
                 ${creadas.find((x) => x.productoId === p.id)?.identifica ?? ""})`,
           ),
+          ...(nuevos.productos.length ? [cubrirMarcasSql()] : []),
           ...creadas.map((x) => sql`insert into variantes (id, producto_id) values (${x.id}, ${x.productoId})`),
           sql`
           insert into ventas (id, emisor, anio, numero, cliente, lineas, medio, notas, iva, total, electronica, creado_por, creado_por_id,

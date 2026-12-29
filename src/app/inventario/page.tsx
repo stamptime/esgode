@@ -1,6 +1,9 @@
 "use client";
 
+import { ElegirCategoria } from "@/components/ElegirCategoria";
+import { conHijas } from "@/lib/categorias";
 import { useEffect, useState } from "react";
+import { useStore } from "@/lib/store";
 import Link from "next/link";
 import { Marco } from "@/components/contratos/Marco";
 import { Chips, Fallo, Stock, textoStock } from "@/components/inventario/piezas";
@@ -33,7 +36,16 @@ function Inventario({ usuario }: { usuario: Usuario }) {
   const { variantes, mapa, error } = useVariantes("inventario");
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
-  const activas = (variantes ?? []).filter((v) => v.activa || v.existencias !== 0);
+  const [categoria, setCategoria] = useState("");
+  const { categorias } = useStore();
+  const vigentes = (variantes ?? []).filter((v) => v.activa || v.existencias !== 0);
+  // Solo se ofrecen las categorías donde hay algo.
+  const conAlgo = categorias.filter((c) => {
+    const ids = conHijas(categorias, c.id);
+    return vigentes.some((v) => v.categoriaIds.some((id) => ids.has(id)));
+  });
+  const elegidas = conAlgo.some((c) => c.id === categoria) ? conHijas(categorias, categoria) : null;
+  const activas = elegidas ? vigentes.filter((v) => v.categoriaIds.some((id) => elegidas.has(id))) : vigentes;
   const en = (f: Filtro) =>
     f === "todos" ? activas : activas.filter((v) => v.tipo === "producto" && estadoStock(v) === f);
 
@@ -72,6 +84,15 @@ function Inventario({ usuario }: { usuario: Usuario }) {
         value={busca}
         onChange={(e) => setBusca(e.target.value)}
       />
+      {conAlgo.length > 1 ? (
+        <ElegirCategoria
+          label="Categoría"
+          categorias={conAlgo}
+          antes={{ value: "", label: "Todas" }}
+          valor={elegidas ? categoria : ""}
+          onElegir={setCategoria}
+        />
+      ) : null}
       <Chips
         label="Mostrar"
         opciones={FILTROS.map((f) => ({

@@ -366,14 +366,22 @@ export const exigeImei = (d: { tipo: Contrato["tipo"]; equipo: Pick<EquipoContra
  * Categoría del equipo según la categoría del catálogo; lo que no se reconoce (consolas, relojes…) es «otro».
  * «Tecnología» reúne varios tipos: decide el nombre del producto y, si no dice nada, es celular, que exige IMEI.
  */
+/** Por la ruta de categorías del producto: manda la más específica que diga qué equipo es. */
+export function categoriaEquipoDe(ruta: string[], producto = ""): EquipoContrato["categoria"] {
+  const pista = `${producto} ${ruta.slice(1).join(" ")}`;
+  const tipos = ruta.toReversed().map((nombre) => categoriaEquipo(nombre, pista));
+  return tipos.find((t) => t !== "otro") ?? "otro";
+}
+
 export function categoriaEquipo(nombre: string, producto = ""): EquipoContrato["categoria"] {
   const simple = (s: string) => s.trim().normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const n = simple(nombre);
   if (/^tecno/.test(n)) {
     const p = simple(producto);
-    if (/\b(tab|tablet|ipad|pad)\b/.test(p)) return "tablet";
-    if (/\b(portatil|laptop|notebook|macbook|chromebook|computador)\b/.test(p)) return "portatil";
-    if (/\b(playstation|ps[345]|xbox|nintendo|consola|watch|reloj|smartwatch|tv|televisor)\b/.test(p)) return "otro";
+    if (/\b(tab|tablets?|ipads?|pad)\b/.test(p)) return "tablet";
+    if (/\b(portatil(es)?|laptops?|notebooks?|macbooks?|chromebooks?|computador(es)?)\b/.test(p)) return "portatil";
+    if (/\b(playstation|ps[345]|xbox|nintendo|consolas?|watch|reloj(es)?|smartwatch(es)?|tv|televisor(es)?)\b/.test(p))
+      return "otro";
     return "celular";
   }
   if (/^(cel|telefono|smartphone|iphone)/.test(n)) return "celular";

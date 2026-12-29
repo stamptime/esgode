@@ -11,18 +11,23 @@ import { ListaMovil, VolverALista, claseInspector, type Tarjeta } from "./movil"
 
 export type Valores = Record<string, string | boolean>;
 
-export interface Campo {
+type Opcion = { valor: string; etiqueta: string };
+
+export interface Campo<Fila = unknown> {
   clave: string;
   etiqueta: string;
-  /** texto · fecha (AAAA-MM-DD) · numero (entero corto) · dinero (pesos, guarda solo dígitos) · opcion (chips) · interruptor */
-  tipo: "texto" | "fecha" | "numero" | "dinero" | "opcion" | "interruptor";
-  opciones?: { valor: string; etiqueta: string }[];
+  /** texto · fecha (AAAA-MM-DD) · numero (entero corto) · dinero (pesos, guarda solo dígitos) · opcion (chips) · varias (chips, guarda los valores separados por coma) · interruptor */
+  tipo: "texto" | "fecha" | "numero" | "dinero" | "opcion" | "varias" | "interruptor";
+  /** Pueden depender de lo elegido en otros campos; sin opciones, el campo no se muestra. */
+  opciones?: Opcion[] | ((v: Valores, actual: Fila | null) => Opcion[]);
   /** Se elige al crear y luego queda fijo. */
   soloAlCrear?: boolean;
   /** No se pide al crear; se puede cambiar después. */
   soloAlEditar?: boolean;
   placeholder?: string;
   ayuda?: string;
+  /** Reemplaza a `ayuda` en un registro nuevo. */
+  ayudaAlCrear?: string;
 }
 
 export interface CatalogoProps<Fila extends { id: string }> {
@@ -44,7 +49,7 @@ export interface CatalogoProps<Fila extends { id: string }> {
   /** Texto de la fila contra el que se busca. */
   textoDe: (fila: Fila) => string;
   nombreDe: (fila: Fila) => string;
-  campos: Campo[];
+  campos: Campo<Fila>[];
   /** Valores del formulario; con `null`, los de un registro nuevo. */
   valoresDe: (fila: Fila | null) => Valores;
   /** Errores por clave de campo; cada uno dice cómo corregirlo. */
@@ -61,6 +66,12 @@ export interface CatalogoProps<Fila extends { id: string }> {
   /** Bloque propio de la pantalla, entre el encabezado y la lista. */
   extra?: ReactNode;
 }
+
+/** Los valores de un campo «varias». */
+export const separar = (v: unknown) =>
+  String(v ?? "")
+    .split(",")
+    .filter(Boolean);
 
 const sinTildes = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -213,21 +224,32 @@ function Formulario<Fila extends { id: string }>(
             </div>
           );
         }
-        if (c.tipo === "opcion") {
+        if (c.tipo === "opcion" || c.tipo === "varias") {
+          const varias = c.tipo === "varias";
+          const elegidas = varias ? separar(v[c.clave]) : [String(v[c.clave])];
+          const opciones = typeof c.opciones === "function" ? c.opciones(v, actual) : (c.opciones ?? []);
+          if (!opciones.length) return null;
           return (
             <div key={c.clave} className="flex flex-col gap-2">
               <div className="callout text-ink-secondary">{c.etiqueta}</div>
               <div className="flex flex-wrap gap-2">
-                {(c.opciones ?? []).map((o) => {
-                  const on = v[c.clave] === o.valor;
+                {opciones.map((o) => {
+                  const on = elegidas.includes(o.valor);
                   return (
                     <button
                       key={o.valor}
                       type="button"
                       className={on ? "chip chip--on" : "chip"}
                       aria-pressed={on}
-                      disabled={(fijo || props.soloLectura) && !on}
-                      onClick={() => cambiar(c.clave, o.valor)}
+                      disabled={(fijo || props.soloLectura) && (varias || !on)}
+                      onClick={() =>
+                        cambiar(
+                          c.clave,
+                          !varias
+                            ? o.valor
+                            : (on ? elegidas.filter((x) => x !== o.valor) : [...elegidas, o.valor]).join(","),
+                        )
+                      }
                     >
                       {o.etiqueta}
                     </button>
@@ -269,7 +291,7 @@ function Formulario<Fila extends { id: string }>(
                     : e.target.value,
               )
             }
-            hint={c.ayuda}
+            hint={(!actual && c.ayudaAlCrear) || c.ayuda}
             error={error || undefined}
           />
         );

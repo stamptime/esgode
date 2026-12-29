@@ -1,7 +1,8 @@
 "use client";
 
-import { Catalogo, igual } from "@/components/admin/Catalogo";
+import { Catalogo, igual, separar } from "@/components/admin/Catalogo";
 import { Badge } from "@/components/ui";
+import { enArbol, rutaDe } from "@/lib/categorias";
 import { cop } from "@/lib/formato";
 import { nombreDe } from "@/lib/formato";
 import { actualizarProducto, crearProducto, eliminarProducto, useStore } from "@/lib/store";
@@ -11,6 +12,7 @@ import type { Producto } from "@/lib/types";
 export default function ProductosPage() {
   const { listo, categorias, marcas, productos } = useStore();
   if (!listo) return null;
+  const donde = (p: Producto) => p.categoriaIds.map((id) => rutaDe(categorias, id)).join(", ");
 
   return (
     <Catalogo<Producto>
@@ -29,7 +31,7 @@ export default function ProductosPage() {
       columnas={[
         { key: "nombre", label: "Producto" },
         { key: "marca", label: "Marca", render: (p) => nombreDe(marcas, p.marcaId) },
-        { key: "categoria", label: "Categoría", render: (p) => nombreDe(categorias, p.categoriaId) },
+        { key: "categoria", label: "Categorías", render: (p) => donde(p) },
         { key: "precio", label: "Precio", align: "right", mono: true, render: (p) => cop(p.precio) },
         {
           key: "garantia",
@@ -44,7 +46,7 @@ export default function ProductosPage() {
       ]}
       tarjeta={(p) => ({
         titulo: p.nombre,
-        detalle: `${nombreDe(marcas, p.marcaId)} · ${nombreDe(categorias, p.categoriaId)}`,
+        detalle: `${nombreDe(marcas, p.marcaId)} · ${donde(p)}`,
         lado: (
           <>
             <span className="data">{cop(p.precio)}</span>
@@ -53,7 +55,7 @@ export default function ProductosPage() {
         ),
       })}
       filas={productos}
-      textoDe={(p) => `${p.nombre} ${nombreDe(marcas, p.marcaId)} ${nombreDe(categorias, p.categoriaId)}`}
+      textoDe={(p) => `${p.nombre} ${nombreDe(marcas, p.marcaId)} ${donde(p)}`}
       nombreDe={(p) => p.nombre}
       campos={[
         { clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Galaxy A55 256 GB" },
@@ -63,8 +65,15 @@ export default function ProductosPage() {
           tipo: "opcion",
           opciones: marcas.map((m) => ({
             valor: m.id,
-            etiqueta: `${m.nombre} · ${nombreDe(categorias, m.categoriaId)}`,
+            etiqueta: m.nombre,
           })),
+        },
+        {
+          clave: "categoriaIds",
+          etiqueta: "Categorías",
+          tipo: "varias",
+          ayuda: "Puedes elegir varias; la primera es la principal.",
+          opciones: enArbol(categorias).map((c) => ({ valor: c.id, etiqueta: rutaDe(categorias, c.id) })),
         },
         {
           clave: "precio",
@@ -85,6 +94,7 @@ export default function ProductosPage() {
       valoresDe={(p) => ({
         nombre: p?.nombre ?? "",
         marcaId: p?.marcaId ?? marcas[0]?.id ?? "",
+        categoriaIds: p?.categoriaIds.join(",") ?? "",
         precio: p ? String(p.precio) : "",
         garantia: p?.garantia ? String(p.garantia) : "",
         activo: p?.activo ?? true,
@@ -92,8 +102,18 @@ export default function ProductosPage() {
       validar={(v, actual) => {
         const errores: Record<string, string> = {};
         const nombre = String(v.nombre);
+        const ids = separar(v.categoriaIds);
+        if (!ids.length) errores.categoriaIds = "Elige al menos una categoría.";
         if (!nombre.trim()) errores.nombre = "Escribe el nombre del producto, por ejemplo Galaxy A55 256 GB.";
-        else if (productos.some((p) => p.id !== actual?.id && p.marcaId === v.marcaId && igual(p.nombre, nombre)))
+        else if (
+          productos.some(
+            (p) =>
+              p.id !== actual?.id &&
+              p.marcaId === v.marcaId &&
+              p.categoriaIds.some((id) => ids.includes(id)) &&
+              igual(p.nombre, nombre),
+          )
+        )
           errores.nombre = "Ese producto ya existe en la marca; escribe otro nombre.";
         if (!v.marcaId) errores.marcaId = "Elige la marca del producto.";
         if (!(Number(v.precio) > 0)) errores.precio = "Escribe el precio en pesos, por ejemplo $ 1.899.900.";
@@ -105,6 +125,7 @@ export default function ProductosPage() {
         const datos = {
           nombre: String(v.nombre).trim(),
           marcaId,
+          categoriaIds: separar(v.categoriaIds),
           precio: Number(v.precio),
           activo: v.activo === true,
           garantia: Number(v.garantia),

@@ -1,5 +1,6 @@
 "use client";
 
+import { cotizaEn } from "@/lib/categorias";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AdminBarraMovil } from "@/components/AdminBarraMovil";
@@ -59,7 +60,14 @@ function Calculadora({ usuario, datos }: { usuario: Usuario; datos: Datos }) {
   });
   const elegida = opciones.find((o) => o.financiera.id === financieraId) ?? opciones[0];
 
-  const productos = datos.productos.filter((p) => p.activo && p.tipo === "producto" && p.marcaId === marca?.id);
+  const conTasas = new Set(tasas.filter((t) => t.marcaId === marca?.id).map((t) => t.categoriaId));
+  const productos = datos.productos.filter(
+    (p) =>
+      p.activo &&
+      p.tipo === "producto" &&
+      p.marcaId === marca?.id &&
+      cotizaEn(datos.categorias, p.categoriaIds, conTasas).has(categoria?.id ?? ""),
+  );
   // El producto solo cuenta mientras el precio siga siendo el suyo.
   const producto = productos.find((p) => p.id === productoId && p.precio === precio);
 

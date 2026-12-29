@@ -1,10 +1,12 @@
 "use client";
 
+import { ElegirCategoria } from "@/components/ElegirCategoria";
+import { conHijas } from "@/lib/categorias";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { Marco } from "@/components/contratos/Marco";
-import { Cantidad, Chips, Fallo, Seriales } from "@/components/inventario/piezas";
+import { Cantidad, Fallo, Seriales } from "@/components/inventario/piezas";
 import { Badge, Button, TextField } from "@/components/ui";
 import { fechaHora } from "@/lib/formato";
 import { buscarVariantes, diferenciaConteo, nombreCompleto } from "@/lib/inventario";
@@ -99,20 +101,22 @@ function Pantalla() {
           <li>Cuenta cada producto y guárdalo. Si hay 0, también guárdalo.</li>
           <li>Al terminar, revisa las diferencias y ajusta el inventario.</li>
         </ol>
-        <Chips
+        <ElegirCategoria
           label="Qué vas a contar"
-          opciones={[{ value: TODO, label: "Todo" }, ...categorias.map((c) => ({ value: c.id, label: c.nombre }))]}
+          categorias={categorias}
+          antes={{ value: TODO, label: "Todo" }}
           valor={categoria}
           onElegir={setCategoria}
         />
       </Marco>
     );
 
+  const cuentan = conteo.categoriaId ? conHijas(categorias, conteo.categoriaId) : null;
   const alcance = variantes.filter(
     (v) =>
       v.tipo === "producto" &&
       (v.activa || v.existencias !== 0) &&
-      (!conteo.categoriaId || v.categoriaId === conteo.categoriaId),
+      (!cuentan || v.categoriaIds.some((id) => cuentan.has(id))),
   );
   const lineas = new Map(conteo.lineas.map((l) => [l.varianteId, l]));
   const contados = alcance.filter((v) => lineas.has(v.id)).length;

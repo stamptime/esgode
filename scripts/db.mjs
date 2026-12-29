@@ -93,13 +93,12 @@ async function setup() {
   if (n > 0) return console.log("Ya hay datos; no se cargan los de ejemplo.");
   await sql.transaction([
     ...CATEGORIAS.map((c) => sql`insert into categorias (id, nombre) values (${c.id}, ${c.nombre})`),
-    ...MARCAS.map(
-      (m) => sql`insert into marcas (id, categoria_id, nombre) values (${m.id}, ${m.categoriaId}, ${m.nombre})`,
-    ),
+    ...MARCAS.map((m) => sql`insert into marcas (id, nombre) values (${m.id}, ${m.nombre})`),
+    ...MARCAS.flatMap((m) => m.categoriaIds.map((c) => sql`insert into marca_categorias values (${m.id}, ${c})`)),
     ...FINANCIERAS.map((f) => sql`insert into financieras (id, nombre) values (${f.id}, ${f.nombre})`),
     ...PRODUCTOS.map(
       (p) => sql`insert into productos (id, categoria_id, marca_id, nombre, precio, activo)
-        values (${p.id}, ${p.categoriaId}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.activo})`,
+        values (${p.id}, ${p.categoriaIds[0]}, ${p.marcaId}, ${p.nombre}, ${p.precio}, ${p.activo})`,
     ),
     sql`insert into variantes (id, producto_id) select gen_random_uuid()::text, id from productos`,
     sql`update productos set identifica = 'imei'`,
@@ -323,6 +322,31 @@ const MIGRACIONES = {
         select 1 from unidades u join variantes v on v.id = u.variante_id
         where v.producto_id = p.id and u.serial !~ '^[0-9]{15}(/[0-9]{15})*$') then 'ambos' else 'imei' end
       where serializado`,
+  ],
+  // Categorías dentro de categorías.
+  "2026-12-subcategorias": [
+    sql`alter table categorias add column if not exists padre_id text references categorias (id)`,
+  ],
+  // Marcas y productos en varias categorías. Las marcas repetidas por categoría se unen en una, con sus
+  // productos y tasas; `marcas.categoria_id` queda sin uso.
+  "2026-12-varias-categorias": [
+    sql`create table if not exists marca_categorias (
+      marca_id text not null references marcas on delete cascade,
+      categoria_id text not null references categorias on delete cascade,
+      primary key (marca_id, categoria_id))`,
+    sql`create table if not exists producto_categorias (
+      producto_id text not null references productos on delete cascade,
+      categoria_id text not null references categorias on delete cascade,
+      primary key (producto_id, categoria_id))`,
+    sql`create temp table marcas_unidas on commit drop as
+      select id, categoria_id, first_value(id) over (partition by lower(trim(nombre)) order by orden) as queda from marcas`,
+    sql`insert into marca_categorias select distinct queda, categoria_id from marcas_unidas`,
+    sql`update productos p set marca_id = u.queda from marcas_unidas u where u.id = p.marca_id and u.queda <> u.id`,
+    sql`update tasas t set marca_id = u.queda from marcas_unidas u where u.id = t.marca_id and u.queda <> u.id`,
+    sql`delete from marcas m using marcas_unidas u where u.id = m.id and u.queda <> u.id`,
+    sql`alter table marcas alter column categoria_id drop not null,
+      drop constraint marcas_categoria_id_fkey,
+      add constraint marcas_categoria_id_fkey foreign key (categoria_id) references categorias on delete set null`,
   ],
 };
 

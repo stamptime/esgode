@@ -1,5 +1,6 @@
 "use client";
 
+import { enArbol, rutaDe } from "@/lib/categorias";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Visto } from "@/components/contratos/Marco";
@@ -200,8 +201,8 @@ function Formulario({
       <section className="flex flex-col gap-3">
         <div className="es-caption-label">Productos</div>
         <datalist id="categorias-catalogo">
-          {datos.categorias.map((c) => (
-            <option key={c.id} value={c.nombre} />
+          {enArbol(datos.categorias).map((c) => (
+            <option key={c.id} value={rutaDe(datos.categorias, c.id)} />
           ))}
         </datalist>
         <datalist id="marcas-catalogo">

@@ -219,7 +219,11 @@ export function limpiarProducto(p: ProductoNuevo): ProductoNuevo {
   return {
     tipo,
     nombre: texto(p?.nombre, 80),
-    categoria: texto(p?.categoria, 80),
+    categoria: texto(p?.categoria, 400),
+    tambienEn: (Array.isArray(p?.tambienEn) ? p.tambienEn : [])
+      .slice(0, 20)
+      .map((x) => texto(x, 60))
+      .filter(Boolean),
     marca: texto(p?.marca, 80),
     precio: entero(p?.precio, 999_999_999),
     garantia: entero(p?.garantia, 999),

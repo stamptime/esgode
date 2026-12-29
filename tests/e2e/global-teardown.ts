@@ -21,8 +21,9 @@ export default async function globalTeardown() {
   await sql`delete from movimientos where variante_id in (select v.id from variantes v join productos p on p.id = v.producto_id
     join categorias c on c.id = p.categoria_id where c.nombre like ${prueba})`;
   await sql`delete from conteos where categoria_id in (select id from categorias where nombre like ${prueba})`;
-  // La categoría de prueba se lleva su marca y sus productos.
+  // La categoría de prueba se lleva sus productos; las marcas que solo estaban ahí quedan sueltas.
   await sql`delete from categorias where nombre like ${"%" + MARCA + "%"}`;
+  await sql`delete from marcas m where not exists (select 1 from marca_categorias k where k.marca_id = m.id)`;
   await sql`delete from usuarios where usuario in ('prueba.e2e', 'prueba.coordina', 'prueba.ejecutivo')
     or nombre in ('Asesor de pruebas', 'Registro de pruebas', 'Registro de pruebas previo')`;
   await sql`delete from invitaciones where creado_por = 'Admin de pruebas'`;

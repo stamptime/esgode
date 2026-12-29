@@ -1,5 +1,6 @@
 "use client";
 
+import { enArbol, rutaDe } from "@/lib/categorias";
 import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, DataTable, SegmentedControl, StatCard, TextField, type DataColumn } from "@/components/ui";
@@ -46,7 +47,9 @@ export default function TasasPage() {
   const [creando, setCreando] = useState(false);
   if (!listo) return null;
 
-  const categoria = categorias.find((c) => c.id === categoriaId) ?? categorias[0];
+  // Las tasas van por marca: solo cuentan las principales y las que tienen marcas propias.
+  const conTasas = enArbol(categorias).filter((c) => !c.padreId || marcas.some((m) => m.categoriaIds.includes(c.id)));
+  const categoria = conTasas.find((c) => c.id === categoriaId) ?? conTasas[0];
   if (!categoria) {
     return (
       <main className="flex min-w-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
@@ -71,7 +74,7 @@ export default function TasasPage() {
     .filter((f) => !q || sinTildes(f.marca).includes(q) || sinTildes(f.financiera).includes(q));
   const sel = creando ? null : (filas.find((f) => f.id === selId) ?? filas[0] ?? null);
 
-  const marcasCat = marcas.filter((m) => m.categoriaId === categoria.id);
+  const marcasCat = marcas.filter((m) => m.categoriaIds.includes(categoria.id));
   const hayLibres = enCategoria.length < marcasCat.length * financieras.length;
 
   const ultima = tasas.reduce<Tasa | null>((max, t) => (!max || t.actualizadoEn > max.actualizadoEn ? t : max), null);
@@ -97,9 +100,9 @@ export default function TasasPage() {
             />
             <SegmentedControl
               label="Categoría"
-              options={categorias.map((c) => ({
+              options={conTasas.map((c) => ({
                 value: c.id,
-                label: c.nombre,
+                label: rutaDe(categorias, c.id),
                 count: tasas.filter((t) => t.categoriaId === c.id).length,
               }))}
               value={categoria.id}

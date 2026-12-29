@@ -1,19 +1,20 @@
 "use client";
 
-import { Catalogo, arrastre, cuenta, igual } from "@/components/admin/Catalogo";
-import { nombreDe } from "@/lib/formato";
+import { Catalogo, arrastre, cuenta, igual, separar } from "@/components/admin/Catalogo";
+import { enArbol, rutaDe } from "@/lib/categorias";
 import { actualizarMarca, crearMarca, eliminarMarca, useStore } from "@/lib/store";
 import type { Marca } from "@/lib/types";
 
 export default function MarcasPage() {
   const { listo, categorias, marcas, tasas, productos } = useStore();
   if (!listo) return null;
+  const donde = (m: Marca) => m.categoriaIds.map((id) => rutaDe(categorias, id)).join(", ");
   const de = <T extends { marcaId: string }>(lista: T[], m: Marca) => lista.filter((x) => x.marcaId === m.id).length;
 
   return (
     <Catalogo<Marca>
       titulo="Marcas"
-      subtitulo="Cada marca vive dentro de una categoría; las tasas se definen por marca."
+      subtitulo="Una marca puede estar en varias categorías; las tasas se definen por marca en cada una."
       textos={{
         nuevo: "Nueva marca",
         crear: "Crear marca",
@@ -26,42 +27,42 @@ export default function MarcasPage() {
       bloqueo={categorias.length ? undefined : "Crea primero una categoría; las marcas se agregan dentro de ella."}
       columnas={[
         { key: "nombre", label: "Marca" },
-        { key: "categoria", label: "Categoría", render: (m) => nombreDe(categorias, m.categoriaId) },
+        { key: "categoria", label: "Categorías", render: (m) => donde(m) },
         { key: "productos", label: "Productos", align: "right", mono: true, render: (m) => de(productos, m) },
         { key: "tasas", label: "Tasas", align: "right", mono: true, render: (m) => de(tasas, m) },
       ]}
       tarjeta={(m) => ({
         titulo: m.nombre,
-        detalle: `${nombreDe(categorias, m.categoriaId)} · ${cuenta(de(tasas, m), "tasa", "tasas")}`,
+        detalle: `${donde(m)} · ${cuenta(de(tasas, m), "tasa", "tasas")}`,
       })}
       filas={marcas}
-      textoDe={(m) => `${m.nombre} ${nombreDe(categorias, m.categoriaId)}`}
-      nombreDe={(m) => `${m.nombre} · ${nombreDe(categorias, m.categoriaId)}`}
+      textoDe={(m) => `${m.nombre} ${donde(m)}`}
+      nombreDe={(m) => m.nombre}
       campos={[
         { clave: "nombre", etiqueta: "Nombre", tipo: "texto", placeholder: "Samsung" },
         {
-          clave: "categoriaId",
-          etiqueta: "Categoría",
-          tipo: "opcion",
-          soloAlCrear: true,
-          opciones: categorias.map((c) => ({ valor: c.id, etiqueta: c.nombre })),
+          clave: "categoriaIds",
+          etiqueta: "Categorías",
+          tipo: "varias",
+          ayuda: "Sirve también para las categorías que tenga adentro.",
+          opciones: enArbol(categorias).map((c) => ({ valor: c.id, etiqueta: rutaDe(categorias, c.id) })),
         },
       ]}
-      valoresDe={(m) => ({ nombre: m?.nombre ?? "", categoriaId: m?.categoriaId ?? categorias[0]?.id ?? "" })}
+      valoresDe={(m) => ({ nombre: m?.nombre ?? "", categoriaIds: m?.categoriaIds.join(",") ?? "" })}
       validar={(v, actual) => {
         const nombre = String(v.nombre);
         if (!nombre.trim()) return { nombre: "Escribe el nombre de la marca, por ejemplo Samsung." };
-        if (marcas.some((m) => m.id !== actual?.id && m.categoriaId === v.categoriaId && igual(m.nombre, nombre)))
+        if (marcas.some((m) => m.id !== actual?.id && igual(m.nombre, nombre)))
           return {
-            nombre: "Esa marca ya existe en la categoría; escribe otro nombre o elige otra categoría.",
+            nombre: "Esa marca ya existe: ábrela y agrégale la categoría.",
           };
-        if (!v.categoriaId) return { categoriaId: "Elige la categoría de la marca." };
+        if (!v.categoriaIds) return { categoriaIds: "Elige al menos una categoría." };
         return {};
       }}
       guardar={(v, actual) => {
         const nombre = String(v.nombre).trim();
-        if (!actual) return crearMarca(String(v.categoriaId), nombre);
-        return actualizarMarca(actual.id, nombre);
+        if (!actual) return crearMarca(separar(v.categoriaIds), nombre);
+        return actualizarMarca(actual.id, nombre, separar(v.categoriaIds));
       }}
       eliminar={(m) => eliminarMarca(m.id)}
       avisoEliminar={(m) =>

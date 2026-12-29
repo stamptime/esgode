@@ -105,8 +105,8 @@ describe("IMEI", () => {
 describe("productos que no están en el catálogo", () => {
   const catalogo = {
     categorias: [{ id: "cel", nombre: "Teléfonos" }],
-    marcas: [{ id: "ap", categoriaId: "cel", nombre: "Apple" }],
-    productos: [{ id: "ip15", categoriaId: "cel", marcaId: "ap", nombre: "iPhone 15" }],
+    marcas: [{ id: "ap", categoriaIds: ["cel"], nombre: "Apple" }],
+    productos: [{ id: "ip15", categoriaIds: ["cel"], marcaId: "ap", nombre: "iPhone 15" }],
   };
   const ids = () => {
     let n = 0;
@@ -117,7 +117,7 @@ describe("productos que no están en el catálogo", () => {
     expect(r.nuevos.categorias.map((c) => c.nombre)).toEqual(["Accesorios"]);
     expect(r.nuevos.marcas.map((m) => m.nombre)).toEqual(["Genérica"]);
     expect(r.nuevos.productos).toEqual([
-      { id: "n3", categoriaId: "n1", marcaId: "n2", nombre: "Cargador", precio: 59_500, garantia: 6 },
+      { id: "n3", categoriaIds: ["n1"], marcaId: "n2", nombre: "Cargador", precio: 59_500, garantia: 6 },
     ]);
     expect(r.lineas.map((l) => l.productoId)).toEqual(["n3", "n3"]);
   });

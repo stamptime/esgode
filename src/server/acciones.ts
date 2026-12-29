@@ -1,11 +1,23 @@
 "use server";
 
+import { SEPARADOR, ancestros, conHijas, hijasDe, rutaDe } from "@/lib/categorias";
 import { randomUUID } from "node:crypto";
-import type { AjustesContratos, Datos, Producto, Rol, Tasa, TasaEditable, Usuario, UsuarioEditable } from "@/lib/types";
+import type {
+  Categoria,
+  AjustesContratos,
+  Datos,
+  Producto,
+  Rol,
+  Tasa,
+  TasaEditable,
+  Usuario,
+  UsuarioEditable,
+} from "@/lib/types";
 import { CALCULADORA } from "@/lib/roles";
 import { limpiarFicha, limpiarUsuario } from "@/lib/usuarios";
 import { MAX_GARANTIA } from "@/lib/ventas";
 import { claveCoincide, hashClave } from "./clave";
+import { categoriasSql, cubrirMarcasSql, marcasSql, otrasCategoriasSql, productosSql } from "./catalogo";
 import { sql } from "./db";
 import { Invalido } from "./conSesion";
 import { nombreValido, usuarioValido } from "./usuarioValido";
@@ -21,11 +33,10 @@ const SIN_SESION: Resultado = { ok: false, error: "Tu sesión terminó. Vuelve a
 async function leerDatos(rol: Rol): Promise<Datos> {
   const [categorias, marcas, financieras, productos, tasas, usuarios, ajustes] = await sql.transaction(
     [
-      sql`select id, nombre from categorias order by orden`,
-      sql`select id, categoria_id as "categoriaId", nombre from marcas order by orden`,
+      categoriasSql(),
+      marcasSql(),
       sql`select id, nombre from financieras order by orden`,
-      sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", nombre,
-            precio::float8 as precio, activo, garantia, tipo from productos order by orden`,
+      productosSql(),
       sql`select id, categoria_id as "categoriaId", marca_id as "marcaId", financiera_id as "financieraId",
             tipo, tasa::float8 as tasa, plazos, inicial_min as "inicialMin", activa,
             actualizado_en as "actualizadoEn", actualizado_por as "actualizadoPor"
@@ -106,42 +117,127 @@ async function comoAdmin(escribir: (admin: Usuario) => Promise<string | void>): 
   }
 }
 
-export async function crearCategoria(nombre: string) {
+const leerCategorias = async () => (await categoriasSql()) as Categoria[];
+
+/** Nombre libre entre las que están en el mismo lugar; puede repetirse dentro de otra. */
+function nombreLibre(lista: Categoria[], nombre: string, padreId: string | null, id?: string) {
+  const limpio = nombreValido(nombre);
+  if (limpio.includes(SEPARADOR)) throw new Invalido(`El nombre no puede llevar «${SEPARADOR}».`);
+  if (hijasDe(lista, padreId).some((c) => c.id !== id && c.nombre.toLowerCase() === limpio.toLowerCase()))
+    throw new Invalido(`Ya hay una categoría «${limpio}» en ese lugar; escribe otro nombre.`);
+  return limpio;
+}
+
+/** Crea una o varias en el mismo lugar. */
+export async function crearCategorias(nombres: string[], padreId: string | null) {
   return comoAdmin(async () => {
-    const id = randomUUID();
-    await sql`insert into categorias (id, nombre) values (${id}, ${nombreValido(nombre)})`;
-    return id;
+    const lista = await leerCategorias();
+    const padre = padreId || null;
+    if (!Array.isArray(nombres) || !nombres.length || nombres.length > 30)
+      throw new Invalido("Escribe entre 1 y 30 categorías.");
+    const nuevas: Categoria[] = [];
+    for (const n of nombres)
+      nuevas.push({ id: randomUUID(), nombre: nombreLibre([...lista, ...nuevas], n, padre), padreId: padre });
+    await sql.transaction(
+      nuevas.map((c) => sql`insert into categorias (id, nombre, padre_id) values (${c.id}, ${c.nombre}, ${padre})`),
+    );
+    return nuevas[0].id;
   });
 }
 
-export async function actualizarCategoria(id: string, nombre: string) {
+export async function actualizarCategoria(id: string, nombre: string, padreId: string | null) {
   return comoAdmin(async () => {
-    await sql`update categorias set nombre = ${nombreValido(nombre)} where id = ${id}`;
+    const lista = await leerCategorias();
+    const padre = padreId || null;
+    const propias = conHijas(lista, id);
+    if (padre && propias.has(padre)) throw new Invalido("Una categoría no puede quedar dentro de sí misma.");
+    await sql.transaction([
+      sql`update categorias set nombre = ${nombreLibre(lista, nombre, padre, id)}, padre_id = ${padre} where id = ${id}`,
+      cubrirMarcasSql(),
+    ]);
   });
 }
 
-// Eliminar arrastra lo que depende (on delete cascade): una categoría se lleva
-// sus marcas, y una marca o una financiera, sus tasas y productos.
+/**
+ * Nada que siga en otra categoría se borra. Si está dentro de otra, sus productos y marcas suben a ella; si es
+ * principal, se lleva (on delete cascade) los que solo estaban ahí. Sus tasas se borran siempre.
+ */
 export async function eliminarCategoria(id: string) {
   return comoAdmin(async () => {
-    await sql`delete from categorias where id = ${id}`;
+    const lista = await leerCategorias();
+    if (hijasDe(lista, id).length)
+      throw new Invalido("Tiene categorías adentro. Primero muévelas a otro lugar o elimínalas.");
+    const padre = lista.find((c) => c.id === id)?.padreId ?? null;
+    await sql.transaction([
+      sql`insert into producto_categorias (producto_id, categoria_id)
+        select producto_id, ${padre}::text from producto_categorias where categoria_id = ${id} and ${padre}::text is not null
+        union select id, ${padre}::text from productos where categoria_id = ${id} and ${padre}::text is not null
+        on conflict do nothing`,
+      sql`insert into marca_categorias (marca_id, categoria_id)
+        select marca_id, ${padre}::text from marca_categorias where categoria_id = ${id} and ${padre}::text is not null
+        on conflict do nothing`,
+      // La principal del producto pasa a la que la contiene o, si no hay, a otra de las suyas.
+      sql`update productos p set categoria_id = x.categoria_id
+        from (select distinct on (producto_id) producto_id, categoria_id from producto_categorias
+          where categoria_id <> ${id} order by producto_id, (categoria_id = ${padre ?? ""}) desc, categoria_id) x
+        where x.producto_id = p.id and p.categoria_id = ${id}`,
+      sql`delete from producto_categorias x using productos p where p.id = x.producto_id and p.categoria_id = x.categoria_id`,
+      sql`delete from categorias where id = ${id}`,
+      cubrirMarcasSql(),
+      sql`delete from marcas m where not exists (select 1 from marca_categorias k where k.marca_id = m.id)`,
+    ]);
   });
 }
 
-export async function crearMarca(categoriaId: string, nombre: string) {
+/** Ids de categorías que existen, sin repetir y en el orden elegido. */
+function categoriasElegidas(lista: Categoria[], ids: string[]): string[] {
+  const elegidas = [...new Set(Array.isArray(ids) ? ids.map(String) : [])].slice(0, 30);
+  if (!elegidas.length) throw new Invalido("Elige al menos una categoría.");
+  if (elegidas.some((id) => !lista.some((c) => c.id === id)))
+    throw new Invalido("Una de las categorías ya no existe. Recarga la página y vuelve a intentar.");
+  return elegidas;
+}
+
+async function marcaValida(nombre: string, categoriaIds: string[], id = "") {
+  const limpio = nombreValido(nombre);
+  if ((await sql`select 1 from marcas where lower(nombre) = lower(${limpio}) and id <> ${id}`).length)
+    throw new Invalido(`La marca «${limpio}» ya existe: ábrela y agrégale la categoría.`);
+  const lista = await leerCategorias();
+  return { limpio, lista, ids: categoriasElegidas(lista, categoriaIds) };
+}
+
+const enlazarMarca = (id: string, categoriaIds: string[]) => sql`insert into marca_categorias (marca_id, categoria_id)
+  select ${id}, unnest(${categoriaIds}::text[]) on conflict do nothing`;
+
+export async function crearMarca(categoriaIds: string[], nombre: string) {
   return comoAdmin(async () => {
+    const { limpio, ids } = await marcaValida(nombre, categoriaIds);
     const id = randomUUID();
-    await sql`insert into marcas (id, categoria_id, nombre) values (${id}, ${categoriaId}, ${nombreValido(nombre)})`;
+    await sql.transaction([sql`insert into marcas (id, nombre) values (${id}, ${limpio})`, enlazarMarca(id, ids)]);
     return id;
   });
 }
 
-export async function actualizarMarca(id: string, nombre: string) {
+export async function actualizarMarca(id: string, nombre: string, categoriaIds: string[]) {
   return comoAdmin(async () => {
-    await sql`update marcas set nombre = ${nombreValido(nombre)} where id = ${id}`;
+    const { limpio, lista, ids } = await marcaValida(nombre, categoriaIds, id);
+    // Quitarle una categoría no puede dejar tasas ni productos sueltos.
+    const [tasa] = await sql`select categoria_id as c from tasas where marca_id = ${id}
+      and categoria_id <> all(${ids}::text[]) limit 1`;
+    if (tasa) throw new Invalido(`Tiene tasas en «${rutaDe(lista, tasa.c)}». Elimínalas primero en Tasas de crédito.`);
+    const usadas = await sql`select categoria_id as c from productos where marca_id = ${id}
+      union select x.categoria_id from producto_categorias x join productos p on p.id = x.producto_id where p.marca_id = ${id}`;
+    const suelta = usadas.find(({ c }) => !ancestros(lista, c).some((a) => ids.includes(a.id)));
+    if (suelta) throw new Invalido(`Tiene productos en «${rutaDe(lista, suelta.c)}». Cámbialos primero en Productos.`);
+    await sql.transaction([
+      sql`update marcas set nombre = ${limpio} where id = ${id}`,
+      sql`delete from marca_categorias where marca_id = ${id} and categoria_id <> all(${ids}::text[])`,
+      enlazarMarca(id, ids),
+    ]);
   });
 }
 
+// Eliminar una marca o una financiera arrastra lo que depende (on delete cascade): sus tasas y productos.
 export async function eliminarMarca(id: string) {
   return comoAdmin(async () => {
     await sql`delete from marcas where id = ${id}`;
@@ -168,7 +264,7 @@ export async function eliminarFinanciera(id: string) {
   });
 }
 
-type ProductoEditable = Omit<Producto, "id" | "categoriaId" | "tipo">;
+type ProductoEditable = Omit<Producto, "id" | "tipo">;
 
 function productoValido(p: ProductoEditable) {
   const precio = Number(p.precio);
@@ -180,16 +276,18 @@ function productoValido(p: ProductoEditable) {
   return { nombre: nombreValido(p.nombre), marcaId: String(p.marcaId), precio, activo: p.activo === true, garantia };
 }
 
-// La categoría del producto es siempre la de su marca.
 export async function crearProducto(datos: ProductoEditable) {
   return comoAdmin(async () => {
     const p = productoValido(datos);
+    const [principal, ...otras] = categoriasElegidas(await leerCategorias(), datos.categoriaIds);
     const id = randomUUID();
     await sql.transaction([
       sql`
       insert into productos (id, categoria_id, marca_id, nombre, precio, activo, garantia)
-      select ${id}, m.categoria_id, m.id, ${p.nombre}, ${p.precio}, ${p.activo}, ${p.garantia} from marcas m where m.id = ${p.marcaId}`,
+      select ${id}, ${principal}, m.id, ${p.nombre}, ${p.precio}, ${p.activo}, ${p.garantia} from marcas m where m.id = ${p.marcaId}`,
       sql`insert into variantes (id, producto_id) select ${randomUUID()}, id from productos where id = ${id}`,
+      otrasCategoriasSql(id, otras),
+      cubrirMarcasSql(),
     ]);
     return id;
   });
@@ -198,10 +296,16 @@ export async function crearProducto(datos: ProductoEditable) {
 export async function actualizarProducto(id: string, datos: ProductoEditable) {
   return comoAdmin(async () => {
     const p = productoValido(datos);
-    await sql`
+    const [principal, ...otras] = categoriasElegidas(await leerCategorias(), datos.categoriaIds);
+    await sql.transaction([
+      sql`
       update productos set nombre = ${p.nombre}, precio = ${p.precio}, activo = ${p.activo}, garantia = ${p.garantia},
-        marca_id = m.id, categoria_id = m.categoria_id
-      from marcas m where m.id = ${p.marcaId} and productos.id = ${id}`;
+        marca_id = m.id, categoria_id = ${principal}
+      from marcas m where m.id = ${p.marcaId} and productos.id = ${id}`,
+      sql`delete from producto_categorias where producto_id = ${id}`,
+      otrasCategoriasSql(id, otras),
+      cubrirMarcasSql(),
+    ]);
   });
 }
 
@@ -224,15 +328,15 @@ function tasaValida(t: TasaEditable) {
   return { tipo: t.tipo, tasa, plazos, inicialMin, activa: t.activa === true };
 }
 
-export async function crearTasa(clave: Pick<Tasa, "marcaId" | "financieraId">, datos: TasaEditable) {
+export async function crearTasa(clave: Pick<Tasa, "categoriaId" | "marcaId" | "financieraId">, datos: TasaEditable) {
   return comoAdmin(async (admin) => {
     const t = tasaValida(datos);
     const id = randomUUID();
     await sql`
       insert into tasas (id, categoria_id, marca_id, financiera_id, tipo, tasa, plazos, inicial_min, activa, actualizado_por)
-      select ${id}, m.categoria_id, m.id, ${clave.financieraId}, ${t.tipo}, ${t.tasa}, ${t.plazos}::int[],
+      select ${id}, m.categoria_id, m.marca_id, ${clave.financieraId}, ${t.tipo}, ${t.tasa}, ${t.plazos}::int[],
         ${t.inicialMin}, ${t.activa}, ${admin.nombre}
-      from marcas m where m.id = ${clave.marcaId}`;
+      from marca_categorias m where m.marca_id = ${clave.marcaId} and m.categoria_id = ${clave.categoriaId}`;
     return id;
   });
 }

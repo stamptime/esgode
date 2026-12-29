@@ -1,5 +1,7 @@
 "use client";
 
+import { ElegirCategoria, OtrasCategorias } from "@/components/ElegirCategoria";
+import { ancestros, rutaDe } from "@/lib/categorias";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Marco, Opcion } from "@/components/contratos/Marco";
@@ -50,6 +52,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
   const [tipo, setTipo] = useState<TipoProducto>("producto");
   const [nombre, setNombre] = useState("");
   const [categoria, setCategoria] = useState("");
+  const [tambienEn, setTambienEn] = useState<string[]>([]);
   const [otra, setOtra] = useState("");
   const [marca, setMarca] = useState("");
   const [precio, setPrecio] = useState(0);
@@ -71,7 +74,8 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
   const datos: ProductoNuevo = {
     tipo,
     nombre,
-    categoria: categoria === OTRA ? otra : categoria,
+    categoria: categoria === OTRA ? otra : rutaDe(categorias, categoria),
+    tambienEn,
     marca,
     precio,
     garantia,
@@ -141,15 +145,15 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
           error={error("nombre")}
         />
         <div className="callout">Categoría</div>
-        <Chips
+        <ElegirCategoria
           label="Categoría"
-          opciones={[...categorias.map((c) => ({ value: c.nombre, label: c.nombre })), { value: OTRA, label: "Otra" }]}
+          categorias={categorias}
+          despues={{ value: OTRA, label: "Otra" }}
           valor={categoria}
           onElegir={(v) => {
             setCategoria(v);
             // Celulares y tablets casi siempre llevan IMEI; se puede apagar.
-            if (["cel", "tab"].includes(categorias.find((c) => c.nombre === v)?.id ?? ""))
-              setIdentifica((x) => x || "imei");
+            if (ancestros(categorias, v).some((c) => ["cel", "tab"].includes(c.id))) setIdentifica((x) => x || "imei");
           }}
         />
         {categoria === OTRA ? (
@@ -161,6 +165,7 @@ function Formulario({ onCreado }: { onCreado: () => void }) {
           />
         ) : null}
         <Fallo texto={error("categoria") ?? ""} />
+        {categoria ? <OtrasCategorias categorias={categorias} valor={tambienEn} onChange={setTambienEn} /> : null}
         <datalist id="marcas-inventario">
           {[...new Set(marcas.map((m) => m.nombre))].map((n) => (
             <option key={n} value={n} />

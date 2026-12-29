@@ -1,5 +1,6 @@
 "use client";
 
+import { ancestros } from "@/lib/categorias";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -13,7 +14,7 @@ import {
   PASOS,
   PERIODOS,
   capitalDe,
-  categoriaEquipo,
+  categoriaEquipoDe,
   diaCorto,
   diaLocal,
   erroresContrato,
@@ -701,7 +702,15 @@ function Formulario({
                           equipo({
                             marca,
                             modelo: p.nombre,
-                            categoria: categoriaEquipo(nombreDe(datos.categorias, p.categoriaId), p.nombre),
+                            categoria:
+                              p.categoriaIds
+                                .map((id) =>
+                                  categoriaEquipoDe(
+                                    ancestros(datos.categorias, id).map((c) => c.nombre),
+                                    p.nombre,
+                                  ),
+                                )
+                                .find((t) => t !== "otro") ?? "otro",
                           });
                           if (acuerdo && !d.precio) cambiar({ precio: p.precio });
                           setBuscaEquipo("");
