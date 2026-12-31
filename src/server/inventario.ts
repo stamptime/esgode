@@ -40,7 +40,7 @@ import { resolverCatalogo, type Catalogo } from "@/lib/ventas";
 import { Invalido, conSesion } from "./conSesion";
 import { sql } from "./db";
 import { entradaSql, leerVariantes } from "./existencias";
-import { supervisa, tiendaPara } from "./tiendas";
+import { exigirTiendas, supervisa, tiendaPara } from "./tiendas";
 
 // Acciones del inventario. Las existencias solo cambian con un movimiento, en la
 // misma transacción. Los costos se pueden registrar, pero solo los lee administración.
@@ -159,21 +159,25 @@ export async function resumenCostos(
 
 /* ---------- Productos ---------- */
 
+const tiendasDe = (l: VarianteNueva[]) => l.flatMap((v) => (v.reparto ?? []).map((r) => r.tiendaId));
+
 function varianteSql(productoId: string, v: VarianteNueva, operacion: string, tienda: string, u: Usuario) {
   const id = randomUUID();
   return [
     sql`insert into variantes (id, producto_id, nombre, atributos, codigo, precio, minimo, costo)
       values (${id}, ${productoId}, ${nombreVariante(v.atributos)}, ${JSON.stringify(v.atributos)}::jsonb, ${v.codigo},
         ${v.precio || null}, ${v.minimo}, ${v.costo})`,
-    ...(v.cantidad
-      ? entradaSql(
-          { varianteId: id, cantidad: v.cantidad, seriales: v.seriales, costo: v.costo },
+    ...(v.reparto ?? [{ tiendaId: tienda, cantidad: v.cantidad, seriales: v.seriales }])
+      .filter((r) => r.cantidad)
+      .flatMap(({ tiendaId, cantidad, seriales }) =>
+        entradaSql(
+          { varianteId: id, cantidad, seriales, costo: v.costo },
           "Inventario inicial",
           operacion,
-          tienda,
+          tiendaId,
           u,
-        )
-      : []),
+        ),
+      ),
   ];
 }
 
@@ -185,6 +189,7 @@ export async function crearProductoInventario(datos: ProductoNuevo, tiendaId: st
       const [error] = Object.values(erroresProducto(p));
       if (error) throw new Invalido(error);
       const tienda = await tiendaPara(u, tiendaId);
+      await exigirTiendas(u, tiendasDe(p.variantes));
       await exigirNuevos(p.variantes.flatMap((v) => v.seriales));
       const [categorias, marcas, productos] = await sql.transaction([categoriasSql(), marcasSql(), productosSql()], {
         readOnly: true,
@@ -253,6 +258,7 @@ export async function agregarVariantes(productoId: string, datos: VarianteNueva[
       await exigirNuevos(nuevas.flatMap((v) => v.seriales));
       const operacion = `variante:${randomUUID()}`;
       const tienda = await tiendaPara(u, tiendaId);
+      await exigirTiendas(u, tiendasDe(nuevas));
       await sql.transaction(nuevas.flatMap((v) => varianteSql(p.id, v, operacion, tienda, u)));
       return { id: String(p.id) };
     }),
@@ -272,7 +278,7 @@ export async function editarVariante(
     precio: number;
     activa: boolean;
     costo?: number;
-    unidades?: { antes: number; ahora: number; tiendaId: string };
+    unidades?: { antes: number; ahora: number; tiendaId: string }[]; // una por tienda que cambia
   },
 ): Hecho {
   return conSesion(INVENTARIO, (u) =>
@@ -299,19 +305,24 @@ export async function editarVariante(
         }
       }
       const costo = admin && datos?.costo != null ? limpiarCosto(datos.costo) : undefined;
-      const corrige = v.tipo === "producto" && !v.identifica && datos?.unidades;
-      const ahora = corrige ? Math.round(Number(corrige.ahora)) : 0;
-      const tienda = corrige ? await tiendaPara(u, corrige.tiendaId) : "";
-      const [enEsta] = corrige
-        ? await sql`select cantidad from existencias where variante_id = ${v.id} and tienda_id = ${tienda}`
+      const corrige = v.tipo === "producto" && !v.identifica ? [datos?.unidades ?? []].flat().slice(0, 100) : [];
+      const tiendas = corrige.map((c) => String(c?.tiendaId));
+      if (new Set(tiendas).size < tiendas.length) throw new Invalido("Hay una tienda repetida. Recarga la página.");
+      await exigirTiendas(u, tiendas);
+      const enTiendas = corrige.length
+        ? await sql`select tienda_id, cantidad from existencias where variante_id = ${v.id}`
         : [];
-      const hay: number = enEsta?.cantidad ?? 0;
-      const cambio = corrige ? ahora - hay : 0;
-      if (corrige) {
-        if (!(ahora >= 0 && ahora <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántas unidades hay.");
-        if (corrige.antes !== hay)
-          throw new Invalido(`Las unidades cambiaron mientras editabas: ahora hay ${hay}. Recarga la página.`);
-      }
+      const cambios = corrige
+        .map((c, i) => {
+          const ahora = Math.round(Number(c.ahora));
+          const hay: number = enTiendas.find((x) => x.tienda_id === tiendas[i])?.cantidad ?? 0;
+          if (!(ahora >= 0 && ahora <= MAX_CANTIDAD)) throw new Invalido("Escribe cuántas unidades hay.");
+          if (c.antes !== hay)
+            throw new Invalido(`Las unidades cambiaron mientras editabas: ahora hay ${hay}. Recarga la página.`);
+          return { tienda: tiendas[i], cambio: ahora - hay };
+        })
+        .filter((c) => c.cambio);
+      const total = cambios.reduce((n, c) => n + c.cambio, 0);
       const hechos = await sql.transaction([
         ...(costo === undefined
           ? []
@@ -324,17 +335,18 @@ export async function editarVariante(
             precio = case when ${admin}::boolean then nullif(nullif(${precio}::bigint, 0), p.precio) else v.precio end
           from productos p where p.id = v.producto_id and v.id = ${v.id}`,
         // Solo si nadie las movió entre tanto: así un reintento tampoco corrige dos veces.
-        ...(cambio
+        ...(cambios.length
           ? [
-              sql`with v as (update variantes set existencias = existencias + ${cambio}::int
+              sql`with v as (update variantes set existencias = existencias + ${total}::int
                   where id = ${v.id} and existencias = ${v.existencias}::int returning id, costo)
                 insert into movimientos (id, variante_id, tienda_id, tipo, cantidad, costo, motivo, operacion, creado_por, creado_por_id)
-                select ${randomUUID()}, id, ${tienda}, 'conteo', ${cambio}::int, costo, 'Corrección al editar',
-                  ${`correccion:${randomUUID()}`}, ${u.nombre}, ${u.id} from v returning id`,
+                select gen_random_uuid()::text, v.id, c.tienda, 'conteo', c.cambio, v.costo, 'Corrección al editar',
+                  ${`correccion:${randomUUID()}`}, ${u.nombre}, ${u.id}
+                from v, jsonb_to_recordset(${JSON.stringify(cambios)}::jsonb) as c(tienda text, cambio int) returning id`,
             ]
           : []),
       ]);
-      if (cambio && !hechos.at(-1)!.length)
+      if (cambios.length && !hechos.at(-1)!.length)
         throw new Invalido(
           "Los datos se guardaron, pero las unidades cambiaron entre tanto. Recarga la página y revisa.",
         );
@@ -382,12 +394,15 @@ export async function registrarEntrada(
       const tienda = await tiendaPara(u, tiendaId);
       const ids = (Array.isArray(datos) ? datos : []).map((l) => String(l?.varianteId));
       if (!ids.length) throw new Invalido("Agrega al menos un producto.");
-      if (new Set(ids).size < ids.length) throw new Invalido("Hay un producto repetido en la entrada.");
+      const donde = datos.map((l) => (l?.tiendaId ? String(l.tiendaId) : tienda));
+      if (new Set(ids.map((id, i) => `${id}|${donde[i]}`)).size < ids.length)
+        throw new Invalido("Hay un producto repetido en la entrada.");
+      await exigirTiendas(u, donde);
       const filas =
         await sql`select v.id, p.identifica, p.nombre, p.descontinuado from variantes v join productos p on p.id = v.producto_id
         where p.tipo = 'producto' and v.id = any(${ids}::text[])`;
       const vistos = new Set<string>();
-      const lineas = datos.slice(0, 100).map((l) => {
+      const lineas = datos.slice(0, 100).map((l, i) => {
         const v = filas.find((f) => f.id === l.varianteId);
         if (!v) throw new Invalido("Uno de los productos ya no existe. Recarga la página.");
         if (v.descontinuado) throw new Invalido(`${v.nombre} está descontinuado: no se le suma mercancía.`);
@@ -399,14 +414,14 @@ export async function registrarEntrada(
           throw new Invalido(
             v.identifica ? `Agrega los IMEI o seriales de ${v.nombre}.` : `Escribe cuántos llegaron de ${v.nombre}.`,
           );
-        return { varianteId: String(v.id), cantidad, seriales, costo: limpiarCosto(l.costo) };
+        return { varianteId: String(v.id), tiendaId: donde[i], cantidad, seriales, costo: limpiarCosto(l.costo) };
       });
       await exigirNuevos([...vistos]);
       const motivo = String(nota ?? "")
         .trim()
         .slice(0, 200);
       lineas.sort((a, b) => (a.varianteId < b.varianteId ? -1 : 1));
-      await sql.transaction(lineas.flatMap((l) => entradaSql(l, motivo, clave, tienda, u)));
+      await sql.transaction(lineas.flatMap((l) => entradaSql(l, motivo, clave, l.tiendaId, u)));
       return { id: operacion };
     }),
   );

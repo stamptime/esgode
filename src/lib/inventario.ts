@@ -1,4 +1,4 @@
-import type { Identifica, LineaVenta, ProductoNuevo, TipoProducto, Variante, VarianteNueva } from "./types";
+import type { Identifica, LineaVenta, ProductoNuevo, Reparto, TipoProducto, Variante, VarianteNueva } from "./types";
 
 // Reglas del inventario que comparten las pantallas y el servidor.
 
@@ -260,8 +260,26 @@ export const limpiarSeriales = (v: unknown) =>
   (Array.isArray(v) ? v : []).slice(0, MAX_SERIALES).map(limpiarSerial).filter(Boolean);
 export const limpiarCodigo = (v: unknown) => texto(v, 60).replace(/\s/g, "");
 
+/** Una fila por tienda y solo las que tienen algo. */
+export function limpiarReparto(v: unknown, serializado: boolean): Reparto[] {
+  const filas = new Map<string, Reparto>();
+  for (const r of (Array.isArray(v) ? v : []).slice(0, 100)) {
+    const seriales = serializado ? limpiarSeriales(r?.seriales) : [];
+    const cantidad = serializado ? seriales.length : entero(r?.cantidad, MAX_CANTIDAD);
+    const tiendaId = texto(r?.tiendaId, 60);
+    if (tiendaId && cantidad) filas.set(tiendaId, { tiendaId, cantidad, seriales });
+  }
+  return [...filas.values()];
+}
+
 export function limpiarVariante(v: VarianteNueva, serializado: boolean): VarianteNueva {
-  const seriales = serializado ? limpiarSeriales(v?.seriales) : [];
+  const reparto = limpiarReparto(v?.reparto, serializado);
+  const seriales = reparto.length
+    ? reparto.flatMap((r) => r.seriales)
+    : serializado
+      ? limpiarSeriales(v?.seriales)
+      : [];
+  const cantidad = reparto.length ? reparto.reduce((n, r) => n + r.cantidad, 0) : entero(v?.cantidad, MAX_CANTIDAD);
   return {
     atributos: Object.fromEntries(
       Object.entries(v?.atributos ?? {})
@@ -272,8 +290,9 @@ export function limpiarVariante(v: VarianteNueva, serializado: boolean): Variant
     precio: entero(v?.precio, 999_999_999),
     codigo: limpiarCodigo(v?.codigo),
     minimo: entero(v?.minimo, MAX_CANTIDAD),
-    cantidad: serializado ? seriales.length : entero(v?.cantidad, MAX_CANTIDAD),
+    cantidad: serializado ? seriales.length : cantidad,
     seriales,
+    ...(reparto.length ? { reparto } : {}),
     costo: limpiarCosto(v?.costo),
   };
 }

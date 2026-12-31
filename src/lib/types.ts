@@ -112,6 +112,12 @@ export interface Movimiento {
   costo?: number | null;
 }
 
+/** Lo que hay o llega de una variante en una tienda. */
+export interface Reparto {
+  tiendaId: string;
+  cantidad: number;
+  seriales: string[];
+}
 export interface VarianteNueva {
   atributos: Record<string, string>;
   precio: number; // 0: el del producto
@@ -120,6 +126,7 @@ export interface VarianteNueva {
   cantidad: number; // existencias iniciales; con IMEI cuentan los seriales
   seriales: string[];
   costo: number | null;
+  reparto?: Reparto[]; // cuánto en cada tienda; si viene, `cantidad` y `seriales` son su suma
 }
 export interface ProductoNuevo {
   tipo: TipoProducto;
@@ -135,6 +142,7 @@ export interface ProductoNuevo {
 }
 export interface LineaEntrada {
   varianteId: string;
+  tiendaId?: string; // sin ella, la de toda la entrada
   cantidad: number;
   seriales: string[];
   costo: number | null;

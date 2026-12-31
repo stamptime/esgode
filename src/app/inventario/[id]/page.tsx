@@ -10,7 +10,6 @@ import {
   Chips,
   Fallo,
   LlevaIdentifica,
-  Seriales,
   Stock,
   soloNumero,
   textoStock,
@@ -35,7 +34,7 @@ import { descontinuarProducto, useRequerirRol, useStore } from "@/lib/store";
 import { pedir } from "@/lib/useContrato";
 import { useVariantes } from "@/lib/useInventario";
 import { useTiendas } from "@/lib/useTiendas";
-import { DondeHay, SelectorTienda } from "@/components/Tiendas";
+import { DondeHay, SelectorTienda, UnidadesPorTienda } from "@/components/Tiendas";
 import {
   agregarImei,
   agregarVariantes,
@@ -46,7 +45,7 @@ import {
   movimientosDe,
   registrarEntrada,
 } from "@/server/inventario";
-import type { Movimiento, Variante } from "@/lib/types";
+import type { Movimiento, Reparto, Variante } from "@/lib/types";
 
 // Un producto: existencias de cada variante, lo que se le puede hacer y su historia.
 
@@ -381,25 +380,27 @@ function CampoCosto(props: { valor: number; onChange: (n: number) => void }) {
 }
 
 function Entrada({ v, hacer }: { v: Variante; hacer: Hacer }) {
-  const { actual: tienda } = useTiendas();
+  const { actual: tienda, varias, supervisa } = useTiendas();
   const [id] = useState(() => crypto.randomUUID());
-  const [cantidad, setCantidad] = useState(1);
-  const [seriales, setSeriales] = useState<string[]>([]);
+  // Con una sola tienda lo normal es sumar uno; repartiendo entre varias se escribe cada una.
+  const [reparto, setReparto] = useState<Reparto[]>(
+    v.identifica || (varias && supervisa) ? [] : [{ tiendaId: tienda, cantidad: 1, seriales: [] }],
+  );
   const [costo, setCosto] = useState(0);
   return (
     <div className={PANEL}>
-      {v.identifica ? (
-        <Seriales lleva={v.identifica} valor={seriales} onChange={setSeriales} />
-      ) : (
-        <Cantidad label="Cuántos llegaron" valor={cantidad} onChange={setCantidad} />
-      )}
+      <UnidadesPorTienda label="Cuántos llegaron" lleva={v.identifica} valor={reparto} onChange={setReparto} />
       <CampoCosto valor={costo} onChange={setCosto} />
       <Guardar
         texto="Sumar al inventario"
         hacer={hacer}
-        tarea={() =>
-          pedir(registrarEntrada(id, [{ varianteId: v.id, cantidad, seriales, costo: costo || null }], "", tienda))
-        }
+        tarea={async () => {
+          const llegan = reparto.filter((r) => r.cantidad);
+          if (!llegan.length)
+            throw new Error(v.identifica ? "Agrega los IMEI o seriales que llegaron." : "Escribe cuántos llegaron.");
+          const lineas = llegan.map((r) => ({ ...r, varianteId: v.id, costo: costo || null }));
+          await pedir(registrarEntrada(id, lineas, "", tienda));
+        }}
       />
     </div>
   );
@@ -453,14 +454,18 @@ function Baja({ v, hacer }: { v: Variante; hacer: Hacer }) {
 
 function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admin: boolean; hacer: Hacer }) {
   const { v, admin, hacer } = props;
-  const { actual: tienda } = useTiendas();
+  const { actual: tienda, varias, supervisa, activas } = useTiendas();
   const [codigo, setCodigo] = useState(v.codigo);
   const [minimo, setMinimo] = useState(v.minimo);
   const [precio, setPrecio] = useState(v.precio);
   const [activa, setActiva] = useState(v.habilitada);
   // Sin tocarlos no se envían: el costo es un promedio y las unidades pueden moverse mientras tanto.
   const [costo, setCosto] = useState<number>();
-  const [cuantas, setCuantas] = useState<number>();
+  const [cuantas, setCuantas] = useState<Reparto[]>([]);
+  const hay = (id: string) => v.stock.find((s) => s.tiendaId === id)?.cantidad ?? 0;
+  const enTiendas = (varias && supervisa ? activas.map((t) => t.id) : [tienda]).map(
+    (id) => cuantas.find((r) => r.tiendaId === id) ?? { tiendaId: id, cantidad: hay(id), seriales: [] },
+  );
   const armado = useArmado(props.todas, tiposDe([v, ...props.lista]), v.minimo, v.atributos);
   const verCosto = costo ?? Math.round(v.costo ?? 0);
   return (
@@ -510,7 +515,7 @@ function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admi
             </div>
           ) : (
             <>
-              <Cantidad label="Unidades que hay" valor={cuantas ?? v.existencias} onChange={setCuantas} />
+              <UnidadesPorTienda label="Unidades que hay" lleva="" valor={enTiendas} onChange={setCuantas} />
               <div className="footnote text-ink-secondary">
                 Solo para corregir un error: queda en los movimientos. Si llegó mercancía, usa Sumar.
               </div>
@@ -532,10 +537,9 @@ function Editar(props: { v: Variante; lista: Variante[]; todas: Variante[]; admi
               precio,
               activa,
               costo,
-              unidades:
-                cuantas === undefined || cuantas === v.existencias
-                  ? undefined
-                  : { antes: v.existencias, ahora: cuantas, tiendaId: tienda },
+              unidades: enTiendas
+                .filter((r) => r.cantidad !== hay(r.tiendaId))
+                .map((r) => ({ antes: hay(r.tiendaId), ahora: r.cantidad, tiendaId: r.tiendaId })),
             }),
           );
         }}

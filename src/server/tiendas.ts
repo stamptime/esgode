@@ -15,3 +15,14 @@ export async function tiendaPara(u: Usuario, pedida?: string | null): Promise<st
   if (!t) throw new Invalido("Esa tienda ya no está activa. Recarga la página y elige otra.");
   return t.id;
 }
+
+/** Revisa las tiendas de un reparto. Aquí no se ignora la que no es suya: pondría las unidades donde no están. */
+export async function exigirTiendas(u: Usuario, ids: string[]) {
+  const pedidas = [...new Set(ids)];
+  if (!pedidas.length) return;
+  if (!supervisa(u) && pedidas.some((id) => id !== u.tiendaId))
+    throw new Invalido("Solo puedes registrar unidades en tu tienda.");
+  const hay = await sql`select id from tiendas where id = any(${pedidas}::text[]) and activa`;
+  if (hay.length < pedidas.length)
+    throw new Invalido("Una de las tiendas ya no está activa. Recarga la página y revisa las cantidades.");
+}

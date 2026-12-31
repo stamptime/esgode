@@ -47,7 +47,7 @@ function Formulario({
 }) {
   const router = useRouter();
   const { categorias, marcas } = useStore();
-  const { actual: tienda } = useTiendas();
+  const { actual: tienda, supervisa } = useTiendas();
   const { variantes, mapa } = useVariantes("inventario", tienda);
   const [tipo, setTipo] = useState<TipoProducto>("producto");
   const [nombre, setNombre] = useState("");
@@ -247,7 +247,7 @@ function Formulario({
           <section className="flex flex-col gap-3">
             <div className="es-caption-label">¿Hay unidades hoy?</div>
             <HayUnidades armado={armado} />
-            <SelectorTienda label="Quedan en" />
+            {supervisa ? null : <SelectorTienda label="Quedan en" />}
             <LlevaIdentifica valor={identifica} onChange={setIdentifica} />
             <FilasVariantes
               armado={armado}

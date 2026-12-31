@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { Opcion } from "@/components/contratos/Marco";
-import { Cantidad, Chips, Seriales, soloNumero } from "@/components/inventario/piezas";
+import { UnidadesPorTienda } from "@/components/Tiendas";
+import { Chips, soloNumero } from "@/components/inventario/piezas";
 import { Button, TextField } from "@/components/ui";
 import { cop } from "@/lib/formato";
 import {
@@ -14,12 +15,12 @@ import {
   nombreVariante,
   yaEsta,
 } from "@/lib/inventario";
-import type { Identifica, Variante, VarianteNueva } from "@/lib/types";
+import type { Identifica, Reparto, Variante, VarianteNueva } from "@/lib/types";
 
 // Elegir color, memoria, estado… y llenar cada combinación: igual al crear un producto y al sumarle variantes.
 
-type Fila = Pick<VarianteNueva, "cantidad" | "seriales" | "precio" | "costo" | "codigo">;
-const FILA: Fila = { cantidad: 0, seriales: [], precio: 0, costo: null, codigo: "" };
+type Fila = Pick<VarianteNueva, "precio" | "costo" | "codigo"> & { reparto: Reparto[] };
+const FILA: Fila = { reparto: [], precio: 0, costo: null, codigo: "" };
 export type Armado = ReturnType<typeof useArmado>;
 
 /** `primero`: los tipos que ya usa el producto, en su orden; salen arriba y abiertos. */
@@ -72,8 +73,8 @@ export function useArmado(
     datos: (de: Record<string, string>[]): VarianteNueva[] =>
       de.map((atributos) => {
         const f = fila(nombreVariante(atributos));
-        const unidades = hay ? {} : { cantidad: 0, seriales: [] }; // lo escrito antes de cambiar de idea no cuenta
-        return { ...f, ...unidades, atributos, minimo, costo: f.costo ?? (costo || null) };
+        const reparto = hay ? f.reparto : []; // lo escrito antes de cambiar de idea no cuenta
+        return { ...f, reparto, cantidad: 0, seriales: [], atributos, minimo, costo: f.costo ?? (costo || null) };
       }),
   };
 }
@@ -172,16 +173,15 @@ export function FilasVariantes(props: {
         return (
           <div key={n} role="group" aria-label={n || "Existencias"} className="es-card flex flex-col gap-3 p-4">
             {n ? <div className="headline">{n}</div> : null}
-            {!hay ? null : identifica ? (
-              <Seriales
+            {hay ? (
+              <UnidadesPorTienda
+                label="Cantidad"
                 lleva={identifica}
-                valor={f.seriales}
-                onChange={(seriales) => cambiar(n, { seriales })}
+                valor={f.reparto}
+                onChange={(reparto) => cambiar(n, { reparto })}
                 error={error(`seriales${i}`)}
               />
-            ) : (
-              <Cantidad label="Cantidad" valor={f.cantidad} onChange={(cantidad) => cambiar(n, { cantidad })} />
-            )}
+            ) : null}
             <details open={!!error(`codigo${i}`) || undefined}>
               <summary className="callout cursor-pointer text-accent-text">
                 {n ? "Código, precio y costo propios" : "Código de barras"}

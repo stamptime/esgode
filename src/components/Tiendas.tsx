@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Chips } from "@/components/inventario/piezas";
+import { Cantidad, Chips, Seriales, unidades } from "@/components/inventario/piezas";
 import { disponibles, enTienda } from "@/lib/inventario";
 import { pedir } from "@/lib/useContrato";
 import { useTiendas } from "@/lib/useTiendas";
 import { trasladosPorAtender } from "@/server/traslados";
-import type { Variante } from "@/lib/types";
+import type { Identifica, Reparto, Variante } from "@/lib/types";
 
 /** Elige la tienda que se ve o donde se trabaja. Con una sola tienda no aparece; quien no supervisa solo ve cuál es la suya. */
 export function SelectorTienda({ todas, label = "Tienda" }: { todas?: boolean; label?: string }) {
@@ -31,6 +31,74 @@ export function SelectorTienda({ todas, label = "Tienda" }: { todas?: boolean; l
         valor={todas ? t.vista : t.actual}
         onElegir={t.elegir}
       />
+    </div>
+  );
+}
+
+/**
+ * Cuántas unidades en cada tienda, o sus IMEI. Administración y coordinación llenan todas a la vez;
+ * con una sola tienda, o para quien trabaja en la suya, es un solo campo.
+ */
+export function UnidadesPorTienda(props: {
+  label: string;
+  lleva: Identifica;
+  valor: Reparto[];
+  onChange: (v: Reparto[]) => void;
+  error?: string;
+}) {
+  const t = useTiendas();
+  const { label, lleva, valor } = props;
+  const de = (id: string) => valor.find((r) => r.tiendaId === id) ?? { tiendaId: id, cantidad: 0, seriales: [] };
+  // Si el producto pasa a llevar IMEI, lo que se hubiera escrito por cantidad ya no cuenta.
+  const cuantos = (id: string) => (lleva ? de(id).seriales.length : de(id).cantidad);
+  const poner = (r: Reparto) => props.onChange([...valor.filter((x) => x.tiendaId !== r.tiendaId), r]);
+  const campo = (id: string, texto: string, error?: string) =>
+    lleva ? (
+      <Seriales
+        lleva={lleva}
+        valor={de(id).seriales}
+        onChange={(seriales) => poner({ tiendaId: id, cantidad: seriales.length, seriales })}
+        error={error}
+      />
+    ) : (
+      <Cantidad
+        label={texto}
+        valor={de(id).cantidad}
+        onChange={(cantidad) => poner({ tiendaId: id, cantidad, seriales: [] })}
+        error={error}
+      />
+    );
+  if (!t.varias || !t.supervisa) return campo(t.actual, label, props.error);
+  const total = t.activas.reduce((n, x) => n + cuantos(x.id), 0);
+  return (
+    <div role="group" aria-label={`${label} por tienda`} className="flex flex-col gap-3">
+      <div className="callout flex justify-between gap-3 text-ink-secondary">
+        <span>{lleva ? "Unidades" : label} por tienda</span>
+        <span role="status">Total: {unidades(total)}</span>
+      </div>
+      {t.activas.map((x) =>
+        lleva ? (
+          <div
+            key={x.id}
+            role="group"
+            aria-label={x.nombre}
+            className="flex flex-col gap-2 border-t border-hairline pt-3"
+          >
+            <span className="headline">
+              {x.nombre}
+              <span className="callout text-ink-secondary"> · {unidades(cuantos(x.id))}</span>
+            </span>
+            {campo(x.id, x.nombre)}
+          </div>
+        ) : (
+          <div key={x.id}>{campo(x.id, x.nombre)}</div>
+        ),
+      )}
+      {props.error ? (
+        <div className="callout text-danger-text" role="alert">
+          {props.error}
+        </div>
+      ) : null}
     </div>
   );
 }

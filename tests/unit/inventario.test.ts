@@ -181,6 +181,18 @@ describe("producto nuevo", () => {
   };
   it("con IMEI, la cantidad es la de los seriales", () => {
     const p = limpiarProducto(base);
+    // Con reparto, el total es la suma de las tiendas y las vacías no cuentan.
+    const reparto = [
+      { tiendaId: "a", cantidad: 3, seriales: [] },
+      { tiendaId: "b", cantidad: 2, seriales: [] },
+      { tiendaId: "c", cantidad: 0, seriales: [] },
+    ];
+    const [r] = limpiarProducto({ ...base, identifica: "", variantes: [{ ...base.variantes[0], reparto }] }).variantes;
+    expect([r.cantidad, r.reparto?.map((x) => x.tiendaId)]).toEqual([5, ["a", "b"]]);
+    // El mismo IMEI en dos tiendas es un error.
+    const doble = ["a", "b"].map((tiendaId) => ({ tiendaId, cantidad: 1, seriales: [A] }));
+    const q = limpiarProducto({ ...base, identifica: "imei", variantes: [{ ...base.variantes[0], reparto: doble }] });
+    expect(Object.keys(erroresProducto(q))).toContain("seriales0");
     expect(p.variantes[0].cantidad).toBe(1);
     expect(erroresProducto(p)).toEqual({});
   });

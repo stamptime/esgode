@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const MARCA = "(PRUEBA E2E)";
-export const ARCHIVO_ESTADO = join(__dirname, ".estado.json");
+export const ARCHIVO_ESTADO = process.env.E2E_ESTADO ?? join(__dirname, ".estado.json");
 
 export interface EstadoE2E {
   admin: { usuario: string; clave: string };

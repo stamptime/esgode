@@ -173,6 +173,45 @@ test("cada tienda lleva su inventario, se hacen traslados y una vende lo que tie
   await expect(existencias(staff, "Fono T")).toHaveText("2");
   await cuadra();
 
+  // Administración escribe de una vez cuánto hay en cada tienda: al crear, al sumar y al corregir.
+  const forro = await producto(admin, "Forro T", async () => {
+    const por = admin.getByRole("group", { name: "Cantidad por tienda" });
+    await por.getByLabel("Principal", { exact: true }).fill("4");
+    await por.getByLabel(NORTE, { exact: true }).fill("6");
+    await expect(por.getByRole("status")).toHaveText("Total: 10 unidades");
+  });
+  const enCada = async () =>
+    (
+      await base()`select t.nombre, e.cantidad from existencias e join variantes v on v.id = e.variante_id
+        join tiendas t on t.id = e.tienda_id where v.producto_id = ${forro} order by t.id = 'principal' desc`
+    ).map((x) => x.cantidad);
+  expect(await enCada()).toEqual([4, 6]);
+  const ficha = admin.getByRole("region", { name: "Forro T" });
+  await ficha.getByRole("button", { name: "Sumar", exact: true }).click();
+  await ficha.getByLabel(NORTE, { exact: true }).fill("5");
+  await ficha.getByLabel("Principal", { exact: true }).fill("1");
+  await ficha.getByRole("button", { name: "Sumar al inventario" }).click();
+  await expect.poll(enCada).toEqual([5, 11]);
+  await expect(ficha.getByLabel(NORTE, { exact: true })).toHaveCount(0);
+  await ficha.getByRole("button", { name: "Editar", exact: true }).click();
+  await ficha.getByLabel("Principal", { exact: true }).fill("7");
+  await ficha.getByLabel(NORTE, { exact: true }).fill("9");
+  await ficha.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect.poll(enCada).toEqual([7, 9]);
+  // Con IMEI, cada equipo queda en la tienda donde se escribió.
+  const fono2 = await producto(admin, "Fono T dos", async () => {
+    await admin.getByText("Este producto tiene IMEI").click();
+    for (const [tienda, imei] of [
+      ["Principal", "356000000000113"],
+      [NORTE, "356000000000114"],
+    ])
+      await admin.getByRole("group", { name: tienda, exact: true }).getByLabel("IMEI", { exact: true }).fill(imei);
+  });
+  const equipos = await base()`select u.serial from unidades u join variantes v on v.id = u.variante_id
+    join tiendas t on t.id = u.tienda_id where v.producto_id = ${fono2} order by t.id = 'principal' desc`;
+  expect(equipos.map((x) => x.serial)).toEqual(["356000000000113", "356000000000114"]);
+  await cuadra();
+
   // Norte todavía tiene cables: no se puede cerrar.
   await admin.goto("/admin/tiendas");
   await admin.getByRole("row", { name: /Norte/ }).click();
